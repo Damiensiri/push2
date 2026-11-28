@@ -11,7 +11,7 @@
 <script src="assets/js/ios-pwa-content-clearance.js?v=20261128-headerfix-prod1"></script>
 <script src="assets/js/auth-guard.js?v=20261117-cours-airy-prod1"></script>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/pages/meteo.css?v=20261128-vigilance-prod1">
+  <link rel="stylesheet" href="assets/css/pages/meteo.css?v=20261128-hourly-prod2">
 </head>
 <body class="fullscreen-weather" data-ambiance="sun">
   <div class="weather-stage" aria-hidden="true">
@@ -113,6 +113,18 @@
         <div class="card-header">
           <p class="eyebrow">
             <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 7v5l3.5 2"></path>
+            </svg>
+            Prévisions horaires
+          </p>
+          <span class="updated">24 prochaines heures</span>
+        </div>
+        <div class="hourly-strip" id="hourlyForecast" aria-live="polite"></div>
+        <div class="forecast-divider"></div>
+        <div class="subsection-header">
+          <p class="section-label">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M8 2v4"></path>
               <path d="M16 2v4"></path>
               <path d="M3 10h18"></path>
@@ -123,18 +135,6 @@
           <span class="updated" id="forecastSource">Open-Meteo</span>
         </div>
         <div class="daily-grid" id="dailyForecast" aria-live="polite"></div>
-        <div class="forecast-divider"></div>
-        <div class="subsection-header">
-          <p class="section-label">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M12 7v5l3.5 2"></path>
-            </svg>
-            Prévisions horaires
-          </p>
-          <span class="updated">24 prochaines heures</span>
-        </div>
-        <div class="hourly-strip" id="hourlyForecast" aria-live="polite"></div>
       </article>
     </section>
 
@@ -142,6 +142,6 @@
   </main>
 
   <script src="./vigilance-data.js?v=20261117-cours-airy-prod1"></script>
-  <script src="assets/js/pages/meteo.js?v=20261128-vigilance-prod1"></script>
+  <script src="assets/js/pages/meteo.js?v=20261128-hourly-prod2"></script>
 </body>
 </html>
