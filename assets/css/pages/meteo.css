@@ -867,9 +867,15 @@
     .nowcast-detail {
       margin: 8px 0 0;
       color: var(--text-soft);
-      font-size: 0.74rem;
+      font-size: clamp(0.56rem, 2.4vw, 0.68rem);
       font-weight: 650;
-      line-height: 1.4;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .nowcast-compact.no-rain .nowcast-summary {
+      display: none;
     }
 
     .rain-chart-title {

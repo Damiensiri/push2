@@ -654,6 +654,7 @@
         elements.rainChart.innerHTML = "";
         elements.rainChart.classList.add("unavailable");
         elements.rainChart.closest(".nowcast-compact")?.classList.add("is-unavailable");
+        elements.rainChart.closest(".nowcast-compact")?.classList.remove("no-rain");
         return;
       }
 
@@ -672,7 +673,9 @@
 
       if (firstWetIndex < 0) {
         elements.nowcastSummary.textContent = "Aucune pluie prévue dans les 3 prochaines heures";
+        elements.rainChart.closest(".nowcast-compact")?.classList.add("no-rain");
       } else {
+        elements.rainChart.closest(".nowcast-compact")?.classList.remove("no-rain");
         const first = entries[firstWetIndex];
         const snow = first.snowfall >= 0.02;
         const minutes = Math.max(0, Math.round((new Date(first.time) - new Date(currentTime)) / 60000));
@@ -681,8 +684,7 @@
       }
 
       elements.nowcastDetail.textContent = "AROME · 15 min · cumul 3 h : " + formatDecimal(total) + " mm" +
-        (snowTotal > 0 ? " · neige " + formatDecimal(snowTotal) + " cm" : "") +
-        " · modèle haute résolution";
+        (snowTotal > 0 ? " · neige " + formatDecimal(snowTotal) + " cm" : "");
     }
 
     function renderRainChart(entries) {
