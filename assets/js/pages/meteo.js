@@ -121,18 +121,20 @@
 
     function buildClouds() {
       const cloudSpecs = [
-        { x: "-4%", y: "14%", w: 240, d: 54, o: 0.58, delay: -12, blur: 0.2 },
-        { x: "18%", y: "26%", w: 190, d: 46, o: 0.50, delay: -24, blur: 0.8 },
-        { x: "42%", y: "18%", w: 280, d: 66, o: 0.42, delay: -36, blur: 1.4 },
-        { x: "70%", y: "34%", w: 220, d: 58, o: 0.48, delay: -18, blur: 0.6 },
-        { x: "8%", y: "58%", w: 310, d: 74, o: 0.32, delay: -42, blur: 2.2 },
-        { x: "62%", y: "66%", w: 250, d: 62, o: 0.28, delay: -8, blur: 1.8 }
+        { x: "-8%", y: "10%", w: 88, d: 112, o: 0.22, delay: -19, blur: 2.4, depth: "far" },
+        { x: "24%", y: "18%", w: 116, d: 126, o: 0.18, delay: -72, blur: 2.8, depth: "far" },
+        { x: "68%", y: "28%", w: 102, d: 118, o: 0.20, delay: -41, blur: 2.2, depth: "far" },
+        { x: "4%", y: "34%", w: 132, d: 92, o: 0.30, delay: -58, blur: 1.1, depth: "mid" },
+        { x: "46%", y: "46%", w: 154, d: 104, o: 0.26, delay: -12, blur: 1.4, depth: "mid" },
+        { x: "76%", y: "58%", w: 124, d: 96, o: 0.25, delay: -77, blur: 1.0, depth: "mid" },
+        { x: "-3%", y: "68%", w: 168, d: 88, o: 0.23, delay: -36, blur: 0.7, depth: "near" },
+        { x: "58%", y: "78%", w: 146, d: 98, o: 0.22, delay: -64, blur: 0.8, depth: "near" }
       ];
 
       elements.cloudField.innerHTML = "";
-      cloudSpecs.forEach((spec, index) => {
+      cloudSpecs.forEach((spec) => {
         const cloud = document.createElement("span");
-        cloud.className = index > 2 ? "cloud dark" : "cloud";
+        cloud.className = `cloud cloud--${spec.depth}`;
         cloud.style.setProperty("--cloud-x", spec.x);
         cloud.style.setProperty("--cloud-y", spec.y);
         cloud.style.setProperty("--cloud-w", spec.w + "px");

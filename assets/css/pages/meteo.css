@@ -175,9 +175,9 @@
       overflow: hidden;
       pointer-events: none;
       background:
-        radial-gradient(circle at 24% 15%, var(--ambient-glow), transparent 34%),
-        radial-gradient(circle at 82% 18%, var(--ambient-glow-2), transparent 32%),
-        linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 48%, var(--sky-bottom) 100%);
+        radial-gradient(ellipse at 22% 8%, var(--ambient-glow), transparent 42%),
+        radial-gradient(ellipse at 78% 16%, var(--ambient-glow-2), transparent 40%),
+        linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 52%, var(--sky-bottom) 100%);
       transition: background 900ms ease;
       transform: translateZ(0);
     }
@@ -194,56 +194,58 @@
 
     .weather-stage::before {
       background:
-        radial-gradient(ellipse at 18% 22%, var(--haze-one), transparent 28%),
-        radial-gradient(ellipse at 88% 70%, var(--haze-two), transparent 36%),
-        radial-gradient(ellipse at 44% 88%, rgba(255,255,255,0.16), transparent 32%);
-      animation: atmosphericDrift 26s ease-in-out infinite alternate;
+        radial-gradient(ellipse at 18% 18%, var(--haze-one), transparent 34%),
+        radial-gradient(ellipse at 88% 64%, var(--haze-two), transparent 42%),
+        radial-gradient(ellipse at 46% 94%, rgba(255,255,255,0.12), transparent 38%);
+      animation: atmosphericDrift 42s ease-in-out infinite alternate;
     }
 
     .weather-stage::after {
       background:
-        linear-gradient(110deg, transparent 0 22%, rgba(255,255,255,0.14) 32%, transparent 48% 100%),
-        linear-gradient(78deg, transparent 0 42%, rgba(255,255,255,0.08) 54%, transparent 70% 100%);
+        linear-gradient(108deg, transparent 0 28%, rgba(255,255,255,0.09) 38%, transparent 54% 100%),
+        linear-gradient(80deg, transparent 0 48%, rgba(255,255,255,0.055) 58%, transparent 74% 100%),
+        linear-gradient(180deg, transparent 0 62%, rgba(255,255,255,0.10) 90%, rgba(255,255,255,0.16) 100%);
       mix-blend-mode: screen;
-      opacity: 0.58;
-      animation: lightVeil 32s linear infinite;
+      opacity: 0.48;
+      animation: lightVeil 52s linear infinite;
     }
 
     .sun-orb {
       position: absolute;
       top: max(64px, calc(var(--safe-top) + 42px));
-      right: -34px;
-      width: 172px;
-      height: 172px;
+      right: 6vw;
+      width: 112px;
+      height: 112px;
       border-radius: 50%;
       background:
-        radial-gradient(circle at 34% 32%, #fff8cf 0 18%, #ffe27d 42%, #ffa83d 74%, rgba(255, 151, 45, 0.16) 100%);
+        radial-gradient(circle at 34% 30%, #fffdf0 0 12%, #ffedaa 38%, #ffc866 72%, rgba(255, 175, 66, 0.5) 100%);
       box-shadow:
-        0 0 40px rgba(255, 230, 142, 0.7),
-        0 0 96px rgba(255, 183, 74, 0.42),
-        0 0 160px rgba(255, 217, 122, 0.22);
+        0 0 34px rgba(255, 235, 166, 0.56),
+        0 0 88px rgba(255, 195, 96, 0.30),
+        0 0 150px rgba(255, 220, 145, 0.16);
       opacity: 0;
       transform: translate3d(18px, -4px, 0) scale(0.92);
       transition: opacity 900ms ease, transform 900ms ease;
-      animation: sunBreath 6.8s ease-in-out infinite;
+      animation: sunBreath 11s ease-in-out infinite;
     }
 
     .sun-orb::before {
       content: "";
       position: absolute;
-      inset: -42px;
+      inset: -28px;
       border-radius: inherit;
       background: conic-gradient(from 20deg, rgba(255,255,255,0), rgba(255,242,167,0.3), rgba(255,255,255,0) 22%, rgba(255,218,110,0.26), rgba(255,255,255,0) 48%, rgba(255,240,178,0.2), rgba(255,255,255,0) 72%, rgba(255,218,120,0.24), rgba(255,255,255,0));
-      filter: blur(16px);
-      animation: raysRotate 24s linear infinite;
+      filter: blur(20px);
+      opacity: 0.52;
+      animation: raysRotate 54s linear infinite;
     }
 
     .moon-orb {
       position: absolute;
       top: max(72px, calc(var(--safe-top) + 54px));
-      right: 30px;
-      width: 112px;
-      height: 112px;
+      right: 9vw;
+      width: 82px;
+      height: 82px;
       border-radius: 50%;
       background:
         radial-gradient(circle at 36% 32%, #ffffff 0 16%, #dfeaff 54%, #a8bddf 100%);
@@ -253,16 +255,16 @@
       opacity: 0;
       transform: translate3d(12px, 0, 0) scale(0.92);
       transition: opacity 900ms ease, transform 900ms ease;
-      animation: moonFloat 8s ease-in-out infinite;
+      animation: moonFloat 14s ease-in-out infinite;
     }
 
     .moon-orb::after {
       content: "";
       position: absolute;
-      width: 104px;
-      height: 104px;
-      top: -8px;
-      right: -28px;
+      width: 78px;
+      height: 78px;
+      top: -6px;
+      right: -22px;
       border-radius: 50%;
       background: linear-gradient(180deg, var(--sky-top), var(--sky-mid));
       box-shadow: -12px 4px 18px rgba(23, 43, 81, 0.18);
@@ -281,19 +283,42 @@
       transform: translateZ(0);
     }
 
+    .cloud-field::before,
+    .cloud-field::after {
+      content: "";
+      position: absolute;
+      left: -18%;
+      width: 136%;
+      height: 20%;
+      border-radius: 50%;
+      background: radial-gradient(ellipse at center, rgba(255,255,255,0.18), rgba(255,255,255,0.055) 42%, transparent 72%);
+      filter: blur(28px);
+      opacity: 0.5;
+      animation: highCloudVeil 46s ease-in-out infinite alternate;
+    }
+
+    .cloud-field::before { top: 5%; }
+    .cloud-field::after {
+      top: 36%;
+      opacity: 0.28;
+      animation-delay: -19s;
+      animation-duration: 62s;
+    }
+
     .cloud {
       position: absolute;
-      width: var(--cloud-w, 210px);
-      height: calc(var(--cloud-w, 210px) * 0.34);
+      width: var(--cloud-w, 140px);
+      height: calc(var(--cloud-w, 140px) * 0.32);
       left: var(--cloud-x, 10%);
       top: var(--cloud-y, 22%);
       border-radius: 999px;
-      opacity: var(--cloud-o, 0.68);
+      opacity: var(--cloud-o, 0.36);
       background:
-        radial-gradient(circle at 20% 58%, rgba(255,255,255,0.88) 0 24%, transparent 25%),
-        radial-gradient(circle at 42% 40%, rgba(255,255,255,0.95) 0 34%, transparent 35%),
-        radial-gradient(circle at 66% 55%, rgba(255,255,255,0.86) 0 28%, transparent 29%),
-        linear-gradient(180deg, rgba(255,255,255,0.86), rgba(255,255,255,0.44));
+        radial-gradient(ellipse 34% 74% at 24% 64%, rgba(255,255,255,0.74) 0 54%, transparent 62%),
+        radial-gradient(ellipse 42% 112% at 48% 48%, rgba(255,255,255,0.82) 0 46%, transparent 57%),
+        radial-gradient(ellipse 38% 84% at 72% 62%, rgba(246,250,255,0.70) 0 50%, transparent 60%),
+        linear-gradient(180deg, rgba(255,255,255,0.70), rgba(210,224,238,0.26));
+      box-shadow: 0 14px 32px rgba(75, 103, 130, 0.08);
       filter: blur(var(--cloud-blur, 0.5px));
       animation: cloudSail var(--cloud-d, 42s) linear infinite;
       animation-delay: var(--cloud-delay, 0s);
@@ -301,12 +326,18 @@
       will-change: transform;
     }
 
-    .cloud.dark {
+    .cloud--far { filter: blur(var(--cloud-blur, 2px)); }
+    .cloud--near { box-shadow: 0 18px 38px rgba(61, 82, 105, 0.10); }
+
+    body[data-ambiance="overcast"] .cloud,
+    body[data-ambiance="rain"] .cloud,
+    body[data-ambiance="storm"] .cloud,
+    body[data-ambiance="snow"] .cloud {
       background:
-        radial-gradient(circle at 20% 58%, rgba(116,130,146,0.72) 0 24%, transparent 25%),
-        radial-gradient(circle at 42% 40%, rgba(148,162,178,0.74) 0 34%, transparent 35%),
-        radial-gradient(circle at 66% 55%, rgba(119,135,152,0.68) 0 28%, transparent 29%),
-        linear-gradient(180deg, rgba(152,166,181,0.74), rgba(83,99,116,0.5));
+        radial-gradient(ellipse 34% 74% at 24% 64%, rgba(188,200,211,0.64) 0 54%, transparent 62%),
+        radial-gradient(ellipse 42% 112% at 48% 48%, rgba(215,224,232,0.70) 0 46%, transparent 57%),
+        radial-gradient(ellipse 38% 84% at 72% 62%, rgba(176,191,205,0.62) 0 50%, transparent 60%),
+        linear-gradient(180deg, rgba(209,219,228,0.64), rgba(91,108,125,0.30));
     }
 
     .rain-line {
@@ -1261,6 +1292,11 @@
     @keyframes cloudSail {
       from { transform: translate3d(-34vw, 0, 0); }
       to { transform: translate3d(118vw, 0, 0); }
+    }
+
+    @keyframes highCloudVeil {
+      0% { transform: translate3d(-4%, -2%, 0) scale(1); opacity: 0.34; }
+      100% { transform: translate3d(5%, 3%, 0) scale(1.06); opacity: 0.56; }
     }
 
     @keyframes rainFall {
