@@ -90,6 +90,10 @@
 
         window.location.href = "./";
       });
+
+      elements.vigilanceCard.addEventListener("click", () => {
+        window.location.assign("https://vigilance.meteofrance.fr/fr/aube");
+      });
     }
 
     function renderVigilance(data) {
