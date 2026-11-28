@@ -182,16 +182,17 @@
 
     function buildStars() {
       elements.starField.innerHTML = "";
-      const count = 64;
+      const count = 96;
       for (let i = 0; i < count; i += 1) {
         const star = document.createElement("span");
-        const size = 1.2 + pseudoRandom(i + 3) * 2.3;
-        star.className = "star";
+        const brightness = pseudoRandom(i + 61);
+        const size = 0.7 + pseudoRandom(i + 3) * (brightness > 0.88 ? 2.8 : 1.6);
+        star.className = brightness > 0.88 ? "star bright" : "star";
         star.style.setProperty("--x", Math.round(pseudoRandom(i + 17) * 100) + "%");
         star.style.setProperty("--y", Math.round(pseudoRandom(i + 27) * 68 + 3) + "%");
         star.style.setProperty("--s", size.toFixed(1) + "px");
-        star.style.setProperty("--o", (0.34 + pseudoRandom(i + 33) * 0.58).toFixed(2));
-        star.style.setProperty("--d", (2.6 + pseudoRandom(i + 42) * 4.8).toFixed(2) + "s");
+        star.style.setProperty("--o", (0.28 + brightness * 0.68).toFixed(2));
+        star.style.setProperty("--d", (3.4 + pseudoRandom(i + 42) * 7.2).toFixed(2) + "s");
         star.style.setProperty("--delay", (-pseudoRandom(i + 53) * 5).toFixed(2) + "s");
         elements.starField.appendChild(star);
       }
