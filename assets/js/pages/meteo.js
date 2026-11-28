@@ -10,10 +10,12 @@
     const WEATHER_REFRESH_INTERVAL = 15 * 60 * 1000;
     const WEATHER_CACHE_KEY = "meteo_brienne_v3";
     const WEATHER_CACHE_MAX_AGE = 6 * 60 * 60 * 1000;
+    const WEATHER_STALE_CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
     const CONSENSUS_MODELS = ["meteofrance_seamless", "icon_seamless", "ecmwf_ifs025"];
 
     let weatherRequest = null;
     let hasWeatherData = false;
+    let staleWeatherData = null;
 
     const WEATHER_LABELS = new Map([
       [0, "Ciel dégagé"],
@@ -229,12 +231,22 @@
         writeWeatherCache(data);
         renderWeather(data);
         hasWeatherData = true;
+        staleWeatherData = data;
         elements.app.classList.remove("loading");
         elements.errorBox.classList.remove("visible");
       } catch (error) {
         console.error(error);
         if (hasWeatherData) {
           elements.errorBox.textContent = "Actualisation momentanément indisponible. La dernière prévision fiable reste affichée.";
+          elements.errorBox.classList.add("visible");
+          return;
+        }
+        if (staleWeatherData) {
+          renderWeather(staleWeatherData);
+          hasWeatherData = true;
+          elements.app.classList.remove("loading");
+          elements.errorBox.textContent = "Connexion momentanément indisponible. Dernière prévision enregistrée à " +
+            formatShortTime(staleWeatherData._fetchedAt || staleWeatherData.current?.time) + ".";
           elements.errorBox.classList.add("visible");
           return;
         }
@@ -366,7 +378,10 @@
         const cached = JSON.parse(localStorage.getItem(WEATHER_CACHE_KEY) || "null");
         const fetchedAt = new Date(cached?._fetchedAt).getTime();
         if (!cached?.current || !cached?.daily || !cached?.hourly || !Number.isFinite(fetchedAt)) return;
-        if (Date.now() - fetchedAt > WEATHER_CACHE_MAX_AGE) return;
+        const age = Date.now() - fetchedAt;
+        if (age > WEATHER_STALE_CACHE_MAX_AGE) return;
+        staleWeatherData = cached;
+        if (age > WEATHER_CACHE_MAX_AGE) return;
 
         renderWeather(cached);
         hasWeatherData = true;
@@ -385,6 +400,7 @@
     }
 
     function renderWeather(data) {
+      elements.app.classList.remove("offline");
       const current = data.current;
       const daily = data.daily;
       const hourly = data.hourly;
@@ -420,10 +436,13 @@
 
     function renderFallbackState() {
       elements.app.classList.remove("loading");
+      elements.app.classList.add("offline");
       elements.errorBox.textContent = "La météo n'a pas pu être chargée pour le moment. L'interface reste disponible et se reconnectera au prochain rafraîchissement.";
       elements.errorBox.classList.add("visible");
-      applyWeatherAmbiance(0, true);
-      renderWeatherIcon(elements.heroIcon, "sun");
+      const localDaylight = isLocalDaylight();
+      const fallbackAmbiance = localDaylight ? "clouds" : "night";
+      applyWeatherAmbiance(0, localDaylight);
+      elements.heroIcon.innerHTML = "";
       elements.temperature.textContent = "—";
       elements.description.textContent = "Connexion météo indisponible";
       elements.updatedAt.textContent = "Hors ligne";
@@ -431,7 +450,8 @@
       elements.windGust.textContent = "—";
       elements.rainChance.textContent = "—";
       elements.todayTemperature.textContent = "—";
-      renderWeatherIcon(elements.todayIcon, "sun");
+      elements.todayIcon.innerHTML = "";
+      updateMetaTheme(fallbackAmbiance);
       renderNowcast(null, null);
       renderDailyForecast(null);
       renderHourlyForecast(null, 0, null);
@@ -633,8 +653,11 @@
         elements.nowcastDetail.textContent = "La prévision horaire reste disponible plus bas.";
         elements.rainChart.innerHTML = "";
         elements.rainChart.classList.add("unavailable");
+        elements.rainChart.closest(".nowcast-compact")?.classList.add("is-unavailable");
         return;
       }
+
+      elements.rainChart.closest(".nowcast-compact")?.classList.remove("is-unavailable");
 
       const entries = minutely.time.slice(0, 12).map((time, index) => ({
         time,
@@ -705,6 +728,15 @@
         hour: "2-digit",
         minute: "2-digit"
       }).format(new Date(value));
+    }
+
+    function isLocalDaylight() {
+      const hour = Number(new Intl.DateTimeFormat("fr-FR", {
+        timeZone: WEATHER_CONFIG.timezone,
+        hour: "2-digit",
+        hourCycle: "h23"
+      }).format(new Date()));
+      return hour >= 7 && hour < 19;
     }
 
     function formatHour(value) {

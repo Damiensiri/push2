@@ -908,6 +908,21 @@
 
     .rain-chart.unavailable { opacity: 0.28; }
 
+    .nowcast-compact.is-unavailable .rain-chart-title,
+    .nowcast-compact.is-unavailable .rain-chart,
+    .nowcast-compact.is-unavailable .rain-chart-labels {
+      display: none;
+    }
+
+    .app-shell.offline .today-current {
+      min-height: 92px;
+      align-content: center;
+    }
+
+    .app-shell.offline .today-icon {
+      display: none;
+    }
+
     .rain-chart-bar {
       position: relative;
       z-index: 1;
