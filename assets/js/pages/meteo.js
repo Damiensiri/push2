@@ -411,8 +411,9 @@
       const ambiance = getAmbianceForWeather(weatherCode, isDay);
 
       applyWeatherAmbiance(weatherCode, isDay);
-      renderWeatherIcon(elements.heroIcon, ambiance);
-      renderWeatherIcon(elements.todayIcon, ambiance);
+      const iconType = getWeatherIconType(weatherCode, isDay);
+      renderWeatherIcon(elements.heroIcon, iconType);
+      renderWeatherIcon(elements.todayIcon, iconType);
       updateMetaTheme(ambiance);
 
       elements.cityName.textContent = WEATHER_CONFIG.city;
@@ -460,6 +461,7 @@
     function applyWeatherAmbiance(weatherCode, isDay) {
       const ambiance = getAmbianceForWeather(weatherCode, isDay);
       document.body.dataset.ambiance = ambiance;
+      document.body.dataset.weatherEffect = getWeatherEffect(weatherCode);
     }
 
     function getAmbianceForWeather(weatherCode, isDay) {
@@ -470,6 +472,50 @@
       if ([3, 45, 48].includes(weatherCode)) return "overcast";
       if ([1, 2].includes(weatherCode)) return "clouds";
       return "sun";
+    }
+
+    function getWeatherEffect(weatherCode) {
+      if ([95, 96, 99].includes(weatherCode)) return "storm";
+      if ([71, 73, 75, 77, 85, 86].includes(weatherCode)) return "snow";
+      if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(weatherCode)) return "rain";
+      if ([45, 48].includes(weatherCode)) return "fog";
+      if ([1, 2, 3].includes(weatherCode)) return "clouds";
+      return "clear";
+    }
+
+    function getWeatherIconType(weatherCode, isDay) {
+      const phase = isDay ? "day" : "night";
+      const iconTypes = {
+        0: "clear " + phase,
+        1: "mostly-clear " + phase,
+        2: "partly-cloudy " + phase,
+        3: "overcast",
+        45: "fog",
+        48: "fog rime",
+        51: "drizzle light",
+        53: "drizzle moderate",
+        55: "drizzle heavy",
+        56: "freezing-drizzle light",
+        57: "freezing-drizzle heavy",
+        61: "rain light",
+        63: "rain moderate",
+        65: "rain heavy",
+        66: "freezing-rain light",
+        67: "freezing-rain heavy",
+        71: "snow light",
+        73: "snow moderate",
+        75: "snow heavy",
+        77: "snow-grains",
+        80: "showers light " + phase,
+        81: "showers moderate " + phase,
+        82: "showers heavy " + phase,
+        85: "snow-showers light " + phase,
+        86: "snow-showers heavy " + phase,
+        95: "thunderstorm " + phase,
+        96: "thunderstorm hail light " + phase,
+        99: "thunderstorm hail heavy " + phase
+      };
+      return iconTypes[weatherCode] || "overcast";
     }
 
     function renderDailyForecast(daily) {
@@ -514,7 +560,7 @@
 
       const icon = document.createElement("div");
       icon.className = "day-icon";
-      renderWeatherIcon(icon, getAmbianceForWeather(day.code, true));
+      renderWeatherIcon(icon, getWeatherIconType(day.code, true));
 
       const temps = document.createElement("div");
       temps.className = "day-temps";
@@ -552,7 +598,7 @@
         icon.className = "hour-icon";
         const code = isCurrent ? current.weather_code : hourly.weather_code[i];
         const isDay = isCurrent ? current.is_day === 1 : hourly.is_day[i] === 1;
-        renderWeatherIcon(icon, getAmbianceForWeather(code, isDay));
+        renderWeatherIcon(icon, getWeatherIconType(code, isDay));
 
         const temp = document.createElement("div");
         temp.className = "hour-temp";
@@ -568,17 +614,24 @@
     }
 
     function renderWeatherIcon(target, type) {
+      const darkCloud = /overcast|fog|drizzle|rain|snow|showers|thunderstorm/.test(type);
       target.innerHTML = [
         '<div class="weather-icon ' + type + '">',
         '<span class="icon-sun"></span>',
-        '<span class="icon-cloud ' + (type === "overcast" || type === "rain" || type === "storm" ? "dark" : "") + '"></span>',
-        '<span class="icon-drop"></span>',
-        '<span class="icon-drop"></span>',
-        '<span class="icon-drop"></span>',
-        '<span class="icon-flake"></span>',
-        '<span class="icon-flake"></span>',
-        '<span class="icon-flake"></span>',
+        '<span class="icon-moon"></span>',
+        '<span class="icon-cloud ' + (darkCloud ? "dark" : "") + '"></span>',
+        '<span class="icon-drop drop-1"></span>',
+        '<span class="icon-drop drop-2"></span>',
+        '<span class="icon-drop drop-3"></span>',
+        '<span class="icon-drop drop-4"></span>',
+        '<span class="icon-flake flake-1"></span>',
+        '<span class="icon-flake flake-2"></span>',
+        '<span class="icon-flake flake-3"></span>',
         '<span class="icon-bolt"></span>',
+        '<span class="icon-fog"></span>',
+        '<span class="icon-hail hail-1"></span>',
+        '<span class="icon-hail hail-2"></span>',
+        '<span class="icon-hail hail-3"></span>',
         '</div>'
       ].join("");
     }
