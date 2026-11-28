@@ -213,16 +213,16 @@
     .sun-orb {
       position: absolute;
       top: max(64px, calc(var(--safe-top) + 42px));
-      right: 6vw;
-      width: 112px;
-      height: 112px;
+      right: 8vw;
+      width: 68px;
+      height: 68px;
       border-radius: 50%;
       background:
         radial-gradient(circle at 34% 30%, #fffdf0 0 12%, #ffedaa 38%, #ffc866 72%, rgba(255, 175, 66, 0.5) 100%);
       box-shadow:
-        0 0 34px rgba(255, 235, 166, 0.56),
-        0 0 88px rgba(255, 195, 96, 0.30),
-        0 0 150px rgba(255, 220, 145, 0.16);
+        0 0 24px rgba(255, 235, 166, 0.50),
+        0 0 58px rgba(255, 195, 96, 0.24),
+        0 0 104px rgba(255, 220, 145, 0.12);
       opacity: 0;
       transform: translate3d(18px, -4px, 0) scale(0.92);
       transition: opacity 900ms ease, transform 900ms ease;
@@ -232,7 +232,7 @@
     .sun-orb::before {
       content: "";
       position: absolute;
-      inset: -28px;
+      inset: -18px;
       border-radius: inherit;
       background: conic-gradient(from 20deg, rgba(255,255,255,0), rgba(255,242,167,0.3), rgba(255,255,255,0) 22%, rgba(255,218,110,0.26), rgba(255,255,255,0) 48%, rgba(255,240,178,0.2), rgba(255,255,255,0) 72%, rgba(255,218,120,0.24), rgba(255,255,255,0));
       filter: blur(20px);
@@ -243,9 +243,9 @@
     .moon-orb {
       position: absolute;
       top: max(72px, calc(var(--safe-top) + 54px));
-      right: 9vw;
-      width: 82px;
-      height: 82px;
+      right: 10vw;
+      width: 56px;
+      height: 56px;
       border-radius: 50%;
       background:
         radial-gradient(circle at 36% 32%, #ffffff 0 16%, #dfeaff 54%, #a8bddf 100%);
@@ -261,10 +261,10 @@
     .moon-orb::after {
       content: "";
       position: absolute;
-      width: 78px;
-      height: 78px;
-      top: -6px;
-      right: -22px;
+      width: 53px;
+      height: 53px;
+      top: -4px;
+      right: -15px;
       border-radius: 50%;
       background: linear-gradient(180deg, var(--sky-top), var(--sky-mid));
       box-shadow: -12px 4px 18px rgba(23, 43, 81, 0.18);

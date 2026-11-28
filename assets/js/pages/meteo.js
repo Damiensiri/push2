@@ -121,14 +121,14 @@
 
     function buildClouds() {
       const cloudSpecs = [
-        { x: "-8%", y: "10%", w: 88, d: 112, o: 0.22, delay: -19, blur: 2.4, depth: "far" },
-        { x: "24%", y: "18%", w: 116, d: 126, o: 0.18, delay: -72, blur: 2.8, depth: "far" },
-        { x: "68%", y: "28%", w: 102, d: 118, o: 0.20, delay: -41, blur: 2.2, depth: "far" },
-        { x: "4%", y: "34%", w: 132, d: 92, o: 0.30, delay: -58, blur: 1.1, depth: "mid" },
-        { x: "46%", y: "46%", w: 154, d: 104, o: 0.26, delay: -12, blur: 1.4, depth: "mid" },
-        { x: "76%", y: "58%", w: 124, d: 96, o: 0.25, delay: -77, blur: 1.0, depth: "mid" },
-        { x: "-3%", y: "68%", w: 168, d: 88, o: 0.23, delay: -36, blur: 0.7, depth: "near" },
-        { x: "58%", y: "78%", w: 146, d: 98, o: 0.22, delay: -64, blur: 0.8, depth: "near" }
+        { x: "-8%", y: "10%", w: 58, d: 112, o: 0.18, delay: -19, blur: 2.4, depth: "far" },
+        { x: "24%", y: "18%", w: 76, d: 126, o: 0.16, delay: -72, blur: 2.8, depth: "far" },
+        { x: "68%", y: "28%", w: 68, d: 118, o: 0.17, delay: -41, blur: 2.2, depth: "far" },
+        { x: "4%", y: "34%", w: 92, d: 92, o: 0.24, delay: -58, blur: 1.1, depth: "mid" },
+        { x: "46%", y: "46%", w: 108, d: 104, o: 0.22, delay: -12, blur: 1.4, depth: "mid" },
+        { x: "76%", y: "58%", w: 86, d: 96, o: 0.21, delay: -77, blur: 1.0, depth: "mid" },
+        { x: "-3%", y: "68%", w: 118, d: 88, o: 0.20, delay: -36, blur: 0.7, depth: "near" },
+        { x: "58%", y: "78%", w: 102, d: 98, o: 0.19, delay: -64, blur: 0.8, depth: "near" }
       ];
 
       elements.cloudField.innerHTML = "";
