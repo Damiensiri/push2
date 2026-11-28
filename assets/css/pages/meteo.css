@@ -255,35 +255,19 @@
       border-radius: 50%;
       background:
         radial-gradient(circle at 36% 32%, #ffffff 0 16%, #dfeaff 54%, #a8bddf 100%);
-      box-shadow:
-        0 0 34px rgba(210, 230, 255, 0.44),
-        0 0 92px rgba(150, 187, 255, 0.24);
+      -webkit-mask-image: radial-gradient(circle at 72% 36%, transparent 0 46%, #000 48%);
+      mask-image: radial-gradient(circle at 72% 36%, transparent 0 46%, #000 48%);
+      filter:
+        drop-shadow(0 0 9px rgba(220, 235, 255, 0.58))
+        drop-shadow(0 0 24px rgba(158, 193, 255, 0.34));
       opacity: 0;
       transform: translate3d(12px, 0, 0) scale(0.92);
       transition: opacity 900ms ease, transform 900ms ease;
       animation: moonFloat 14s ease-in-out infinite;
     }
 
-    .moon-orb::before {
-      content: "";
-      position: absolute;
-      inset: -26px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(216,232,255,0.30), rgba(158,193,240,0.10) 42%, transparent 72%);
-      filter: blur(8px);
-    }
-
-    .moon-orb::after {
-      content: "";
-      position: absolute;
-      width: 53px;
-      height: 53px;
-      top: -4px;
-      right: -15px;
-      border-radius: 50%;
-      background: linear-gradient(180deg, var(--sky-top), var(--sky-mid));
-      box-shadow: -12px 4px 18px rgba(23, 43, 81, 0.18);
-    }
+    .moon-orb::before,
+    .moon-orb::after { display: none; }
 
     .cloud-field,
     .rain-field,
@@ -1428,22 +1412,16 @@
       left: 38px;
       top: 12px;
       border-radius: 50%;
-      overflow: hidden;
       background: radial-gradient(circle at 34% 32%, #fff 0 16%, #dce9ff 58%, #a8bddf 100%);
-      box-shadow: 0 0 26px rgba(216,232,255,0.42), 0 0 58px rgba(158,190,255,0.22);
+      -webkit-mask-image: radial-gradient(circle at 72% 36%, transparent 0 46%, #000 48%);
+      mask-image: radial-gradient(circle at 72% 36%, transparent 0 46%, #000 48%);
+      filter:
+        drop-shadow(0 0 7px rgba(220,235,255,0.56))
+        drop-shadow(0 0 18px rgba(158,190,255,0.28));
       animation: moonFloat 7s ease-in-out infinite;
     }
 
-    .icon-moon::after {
-      content: "";
-      position: absolute;
-      width: 64px;
-      height: 64px;
-      right: -18px;
-      top: -7px;
-      border-radius: 50%;
-      background: linear-gradient(180deg, var(--sky-top), var(--sky-mid));
-    }
+    .icon-moon::after { display: none; }
 
     .weather-icon.night .icon-sun { display: none; }
     .weather-icon.night .icon-moon { display: block; opacity: 1; }
