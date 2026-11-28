@@ -67,12 +67,11 @@
     function cacheElements() {
       const ids = [
         "app", "temperature", "heroIcon", "cityName", "description",
-        "localTime", "updatedAt", "windSpeed",
-        "windGust", "rainChance", "rainAmount",
+        "localTime", "updatedAt", "windSpeed", "todayTemperature", "todayIcon",
+        "windGust", "rainChance",
         "dailyForecast", "hourlyForecast", "errorBox", "cloudField", "rainField",
         "snowField", "starField", "backButton", "vigilanceCard", "vigilanceBadge", "forecastSource",
-        "vigilanceLevel", "vigilancePhenomenon", "vigilancePeriod", "vigilanceUpdated",
-        "nowcastSummary", "nowcastDetail", "nowcastSteps"
+        "vigilancePhenomenon", "nowcastSummary", "nowcastDetail"
       ];
 
       ids.forEach((id) => {
@@ -107,15 +106,9 @@
       const level = levels[current.level];
 
       elements.vigilanceCard.style.setProperty("--vigilance-rgb", level.rgb);
-      elements.vigilanceBadge.textContent = level.label;
-      elements.vigilanceLevel.textContent = level.title;
+      elements.vigilanceCard.dataset.level = current.level;
+      elements.vigilanceBadge.textContent = "VIGILANCE " + level.label.toUpperCase();
       elements.vigilancePhenomenon.textContent = current.phenomenon;
-      elements.vigilancePeriod.textContent = current.period;
-      elements.vigilanceUpdated.textContent = current.updatedAt;
-
-      document.querySelectorAll("[data-vigilance-level]").forEach((item) => {
-        item.classList.toggle("active", item.dataset.vigilanceLevel === current.level);
-      });
     }
 
     function initializeAnimations() {
@@ -394,17 +387,18 @@
       const hourly = data.hourly;
       const currentHourIndex = findCurrentHourIndex(hourly.time, current.time);
       const rainProbability = getHourlyValue(hourly.precipitation_probability, currentHourIndex);
-      const todayRain = firstNumber(daily.precipitation_sum, 0);
       const weatherCode = current.weather_code;
       const isDay = current.is_day === 1;
       const ambiance = getAmbianceForWeather(weatherCode, isDay);
 
       applyWeatherAmbiance(weatherCode, isDay);
       renderWeatherIcon(elements.heroIcon, ambiance);
+      renderWeatherIcon(elements.todayIcon, ambiance);
       updateMetaTheme(ambiance);
 
       elements.cityName.textContent = WEATHER_CONFIG.city;
       elements.temperature.textContent = roundNumber(current.temperature_2m);
+      elements.todayTemperature.textContent = formatSignedTemp(current.temperature_2m);
       elements.description.textContent = getWeatherDescription(weatherCode, isDay);
       elements.localTime.textContent = formatLocalTime(current.time);
       elements.updatedAt.textContent = "Actualisé " + formatShortTime(data._fetchedAt || current.time);
@@ -415,7 +409,6 @@
       elements.windSpeed.textContent = roundNumber(current.wind_speed_10m);
       elements.windGust.textContent = roundNumber(current.wind_gusts_10m);
       elements.rainChance.textContent = rainProbability === null ? "0" : roundNumber(rainProbability);
-      elements.rainAmount.textContent = formatDecimal(todayRain);
 
       renderNowcast(data.minutely_15, current.time);
       renderDailyForecast(daily);
@@ -434,7 +427,8 @@
       elements.windSpeed.textContent = "—";
       elements.windGust.textContent = "—";
       elements.rainChance.textContent = "—";
-      elements.rainAmount.textContent = "—";
+      elements.todayTemperature.textContent = "—";
+      renderWeatherIcon(elements.todayIcon, "sun");
       renderNowcast(null, null);
       renderDailyForecast(null);
       renderHourlyForecast(null, 0, null);
@@ -598,12 +592,6 @@
       return Number.isFinite(fallback) ? fallback : null;
     }
 
-    function firstNumber(values, fallback) {
-      if (!Array.isArray(values)) return fallback;
-      const value = values.find((entry) => Number.isFinite(entry));
-      return Number.isFinite(value) ? value : fallback;
-    }
-
     function roundNumber(value) {
       if (!Number.isFinite(value)) return "—";
       return Math.round(value).toString();
@@ -637,7 +625,6 @@
     }
 
     function renderNowcast(minutely, currentTime) {
-      elements.nowcastSteps.innerHTML = "";
       if (!minutely || !Array.isArray(minutely.time) || minutely.time.length === 0) {
         elements.nowcastSummary.textContent = "Prévision à 15 minutes indisponible";
         elements.nowcastDetail.textContent = "La prévision horaire reste disponible plus bas.";
@@ -663,22 +650,9 @@
         elements.nowcastSummary.textContent = (snow ? "Neige possible " : "Pluie possible ") + timing;
       }
 
-      elements.nowcastDetail.textContent = "Cumul estimé sur 3 h : " + formatDecimal(total) + " mm" +
+      elements.nowcastDetail.textContent = "AROME · 15 min · cumul 3 h : " + formatDecimal(total) + " mm" +
         (snowTotal > 0 ? " · neige " + formatDecimal(snowTotal) + " cm" : "") +
         " · modèle haute résolution";
-
-      for (let hour = 0; hour < 3; hour += 1) {
-        const slice = entries.slice(hour * 4, hour * 4 + 4);
-        const amount = slice.reduce((sum, entry) => sum + entry.precipitation, 0);
-        const step = document.createElement("div");
-        step.className = "nowcast-step " + (amount >= 1 ? "wet" : amount >= 0.05 ? "damp" : "dry");
-        const label = document.createElement("span");
-        label.textContent = hour === 0 ? "1re heure" : (hour + 1) + "e heure";
-        const value = document.createElement("strong");
-        value.textContent = formatDecimal(amount) + " mm";
-        step.append(label, value);
-        elements.nowcastSteps.appendChild(step);
-      }
     }
 
     function finiteNumber(value) {
