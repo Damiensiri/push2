@@ -71,7 +71,7 @@
         "windGust", "rainChance",
         "dailyForecast", "hourlyForecast", "errorBox", "cloudField", "rainField",
         "snowField", "starField", "backButton", "vigilanceCard", "vigilanceBadge", "forecastSource",
-        "vigilancePhenomenon", "nowcastSummary", "nowcastDetail"
+        "vigilancePhenomenon", "nowcastSummary", "nowcastDetail", "rainChart"
       ];
 
       ids.forEach((id) => {
@@ -631,6 +631,8 @@
       if (!minutely || !Array.isArray(minutely.time) || minutely.time.length === 0) {
         elements.nowcastSummary.textContent = "Prévision à 15 minutes indisponible";
         elements.nowcastDetail.textContent = "La prévision horaire reste disponible plus bas.";
+        elements.rainChart.innerHTML = "";
+        elements.rainChart.classList.add("unavailable");
         return;
       }
 
@@ -642,6 +644,8 @@
       const firstWetIndex = entries.findIndex((entry) => entry.precipitation >= 0.05 || entry.snowfall >= 0.02);
       const total = entries.reduce((sum, entry) => sum + entry.precipitation, 0);
       const snowTotal = entries.reduce((sum, entry) => sum + entry.snowfall, 0);
+
+      renderRainChart(entries);
 
       if (firstWetIndex < 0) {
         elements.nowcastSummary.textContent = "Aucune pluie prévue dans les 3 prochaines heures";
@@ -656,6 +660,25 @@
       elements.nowcastDetail.textContent = "AROME · 15 min · cumul 3 h : " + formatDecimal(total) + " mm" +
         (snowTotal > 0 ? " · neige " + formatDecimal(snowTotal) + " cm" : "") +
         " · modèle haute résolution";
+    }
+
+    function renderRainChart(entries) {
+      const values = entries.map((entry) => entry.precipitation + entry.snowfall);
+      const maximum = Math.max(0.1, ...values);
+      elements.rainChart.innerHTML = "";
+      elements.rainChart.classList.remove("unavailable");
+
+      entries.forEach((entry, index) => {
+        const value = values[index];
+        const bar = document.createElement("span");
+        const height = value < 0.01 ? 2 : Math.max(5, Math.round((value / maximum) * 44));
+        const intensity = value >= 1 ? "heavy" : value >= 0.25 ? "moderate" : value >= 0.05 ? "light" : "dry";
+        bar.className = "rain-chart-bar " + intensity;
+        bar.style.setProperty("--rain-height", height + "px");
+        bar.style.setProperty("--rain-delay", index * 28 + "ms");
+        bar.title = formatShortTime(entry.time) + " · " + formatDecimal(value) + " mm";
+        elements.rainChart.appendChild(bar);
+      });
     }
 
     function finiteNumber(value) {

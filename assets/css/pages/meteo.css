@@ -856,7 +856,7 @@
     }
 
     .nowcast-summary {
-      margin: 0;
+      margin: 4px 0 0;
       color: var(--text-strong);
       font-size: 1rem;
       font-weight: 820;
@@ -865,12 +865,79 @@
     }
 
     .nowcast-detail {
-      margin: 7px 0 0;
+      margin: 8px 0 0;
       color: var(--text-soft);
       font-size: 0.74rem;
       font-weight: 650;
       line-height: 1.4;
     }
+
+    .rain-chart-title {
+      margin: 0;
+      color: var(--text-soft);
+      font-size: 0.68rem;
+      font-weight: 820;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .rain-chart {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      align-items: end;
+      gap: 4px;
+      height: 50px;
+      margin: 13px 2px 0;
+      padding: 0 2px 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.22);
+      background: linear-gradient(180deg, transparent, rgba(108,201,255,0.035));
+    }
+
+    .rain-chart::before,
+    .rain-chart::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1px dashed rgba(255,255,255,0.075);
+    }
+
+    .rain-chart::before { top: 15px; }
+    .rain-chart::after { top: 30px; }
+
+    .rain-chart.unavailable { opacity: 0.28; }
+
+    .rain-chart-bar {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: var(--rain-height, 2px);
+      min-height: 2px;
+      border-radius: 5px 5px 2px 2px;
+      transform-origin: bottom;
+      animation: rainBarReveal 420ms cubic-bezier(.2,.8,.2,1) both;
+      animation-delay: var(--rain-delay, 0ms);
+    }
+
+    .rain-chart-bar.dry { background: rgba(190,225,245,0.34); }
+    .rain-chart-bar.light { background: linear-gradient(180deg, #a9e9ff, #59c7f5); }
+    .rain-chart-bar.moderate { background: linear-gradient(180deg, #73d7ff, #258edb); }
+    .rain-chart-bar.heavy { background: linear-gradient(180deg, #79bfff, #315fd1); box-shadow: 0 0 12px rgba(76,157,255,0.30); }
+
+    .rain-chart-labels {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      margin-top: 5px;
+      color: var(--text-muted);
+      font-size: 0.58rem;
+      font-weight: 680;
+    }
+
+    .rain-chart-labels span:first-child { text-align: left; }
+    .rain-chart-labels span:nth-child(2),
+    .rain-chart-labels span:nth-child(3) { text-align: center; }
+    .rain-chart-labels span:last-child { text-align: right; }
 
 
     .vigilance-strip {
@@ -1375,6 +1442,11 @@
 
     @keyframes cardReveal {
       to { opacity: 1; transform: translate3d(0, 0, 0); }
+    }
+
+    @keyframes rainBarReveal {
+      from { opacity: 0; transform: scaleY(0.05); }
+      to { opacity: 1; transform: scaleY(1); }
     }
 
     @keyframes iconSunPulse {
