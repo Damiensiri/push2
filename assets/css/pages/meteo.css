@@ -1044,6 +1044,7 @@
     .icon-flake,
     .icon-bolt {
       position: absolute;
+      display: none;
       opacity: 0;
     }
 
@@ -1117,14 +1118,17 @@
     }
 
     .weather-icon.rain .icon-drop {
+      display: block;
       opacity: 1;
     }
 
     .weather-icon.snow .icon-flake {
+      display: block;
       opacity: 1;
     }
 
     .weather-icon.storm .icon-bolt {
+      display: block;
       opacity: 1;
     }
 
