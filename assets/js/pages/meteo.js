@@ -696,7 +696,7 @@
       entries.forEach((entry, index) => {
         const value = values[index];
         const bar = document.createElement("span");
-        const height = value < 0.01 ? 2 : Math.max(5, Math.round((value / maximum) * 44));
+        const height = value < 0.01 ? 2 : Math.max(5, Math.round((value / maximum) * 32));
         const intensity = value >= 1 ? "heavy" : value >= 0.25 ? "moderate" : value >= 0.05 ? "light" : "dry";
         bar.className = "rain-chart-bar " + intensity;
         bar.style.setProperty("--rain-height", height + "px");
