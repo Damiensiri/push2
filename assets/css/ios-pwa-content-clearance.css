@@ -20,9 +20,9 @@ html.ios-pwa-content-clearance body.app-page:not(.login-page) .page > header{
 }
 
 html.ios-pwa-content-clearance body.fullscreen-weather .app-shell{
-  padding-top:calc(var(--safe-top) + 84px + var(--ios-pwa-content-clearance));
+  padding-top:calc(var(--safe-top) + 12px + var(--ios-pwa-content-clearance));
 }
 
 html.ios-pwa-content-clearance body.fullscreen-weather .top-bar{
-  top:calc(var(--safe-top) + 16px + var(--ios-pwa-content-clearance));
+  top:calc(var(--safe-top) + 8px + var(--ios-pwa-content-clearance));
 }
