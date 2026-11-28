@@ -646,27 +646,37 @@
 
     .metrics-grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      padding: 18px;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0;
+      margin: 18px 20px 0;
+      padding-bottom: 18px;
+      border-bottom: 1px solid rgba(255,255,255,0.14);
     }
 
     .metric {
-      min-height: 94px;
-      padding: 17px 16px;
-      border-radius: var(--radius-lg);
-      background:
-        linear-gradient(160deg, rgba(255,255,255,0.18), rgba(255,255,255,0.06));
-      border: 1px solid rgba(255,255,255,0.14);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
+      min-width: 0;
+      padding: 3px 11px;
+      border-left: 1px solid rgba(255,255,255,0.13);
+    }
+
+    .metric:nth-child(odd) {
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .metric:nth-child(n + 3) {
+      margin-top: 11px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255,255,255,0.1);
     }
 
     .metric-label {
-      margin: 0 0 12px;
+      min-height: 28px;
+      margin: 0 0 7px;
       color: var(--text-soft);
-      font-size: 0.78rem;
+      font-size: 0.67rem;
       font-weight: 740;
-      letter-spacing: 0.02em;
+      line-height: 1.25;
     }
 
     .metric-value {
@@ -674,7 +684,7 @@
       align-items: baseline;
       gap: 4px;
       color: var(--text-strong);
-      font-size: 2rem;
+      font-size: 1.38rem;
       line-height: 1;
       font-weight: 760;
       letter-spacing: -0.05em;
@@ -687,23 +697,49 @@
       letter-spacing: 0;
     }
 
-    .nowcast-card,
-    .stable-card {
+    .overview-card {
       padding-bottom: 18px;
     }
 
-    .nowcast-panel {
-      margin: 14px 18px 0;
-      padding: 17px 16px;
-      border: 1px solid rgba(143,215,255,0.32);
-      border-radius: var(--radius-lg);
-      background:
-        radial-gradient(circle at 92% 10%, rgba(94,214,255,0.22), transparent 38%),
-        linear-gradient(150deg, rgba(255,255,255,0.17), rgba(255,255,255,0.06));
+    .nowcast-compact {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 14px;
+      align-items: center;
+      padding: 0 20px;
+    }
+
+    .section-label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+      color: var(--text-muted);
+      font-size: 0.67rem;
+      font-weight: 800;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .section-label span {
+      margin-left: auto;
+      font-size: 0.62rem;
+      letter-spacing: 0;
+      text-transform: none;
+    }
+
+    .section-label svg {
+      width: 16px;
+      height: 16px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
     }
 
     .nowcast-summary {
-      margin: 0;
+      margin: 8px 0 0;
       color: var(--text-strong);
       font-size: 1rem;
       font-weight: 820;
@@ -722,21 +758,23 @@
     .nowcast-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 9px;
-      margin: 11px 18px 0;
+      gap: 0;
+      margin: 0;
     }
 
     .nowcast-step {
       display: grid;
-      gap: 5px;
-      padding: 11px 8px;
-      border: 1px solid rgba(255,255,255,0.13);
-      border-radius: var(--radius-md);
+      gap: 4px;
+      padding: 6px 8px;
+      border-left: 1px solid rgba(255,255,255,0.13);
       color: var(--text-soft);
-      background: rgba(255,255,255,0.08);
       text-align: center;
-      font-size: 0.65rem;
+      font-size: 0.61rem;
       font-weight: 700;
+    }
+
+    .nowcast-step:first-child {
+      border-left: 0;
     }
 
     .nowcast-step strong {
@@ -745,72 +783,11 @@
     }
 
     .nowcast-step.damp {
-      border-color: rgba(143,215,255,0.45);
-      background: rgba(94,214,255,0.12);
+      color: rgba(190,235,255,0.95);
     }
 
     .nowcast-step.wet {
-      border-color: rgba(143,215,255,0.75);
-      background: rgba(46,91,129,0.38);
-    }
-
-    .risk-grid {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 10px;
-      margin: 15px 18px 0;
-    }
-
-    .risk-item {
-      display: grid;
-      gap: 5px;
-      min-height: 66px;
-      padding: 12px 13px;
-      border: 1px solid rgba(255,255,255,0.14);
-      border-radius: var(--radius-md);
-      background: rgba(255,255,255,0.08);
-    }
-
-    .risk-item::before {
-      content: "";
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #69dc98;
-      box-shadow: 0 0 12px rgba(105,220,152,0.55);
-    }
-
-    .risk-item.watch::before {
-      background: #ffd26f;
-      box-shadow: 0 0 12px rgba(255,210,111,0.55);
-    }
-
-    .risk-item.danger::before {
-      background: #ff808a;
-      box-shadow: 0 0 12px rgba(255,128,138,0.55);
-    }
-
-    .risk-label {
-      color: var(--text-muted);
-      font-size: 0.66rem;
-      font-weight: 800;
-      letter-spacing: 0.07em;
-      text-transform: uppercase;
-    }
-
-    .risk-item strong {
-      color: var(--text-main);
-      font-size: 0.78rem;
-      line-height: 1.25;
-    }
-
-    .stable-note {
-      margin: 12px 20px 0;
-      color: var(--text-muted);
-      font-size: 0.67rem;
-      font-weight: 620;
-      line-height: 1.4;
-      text-align: center;
+      color: #d5f3ff;
     }
 
     .vigilance-card {
@@ -823,14 +800,9 @@
       grid-template-columns: auto 1fr;
       gap: 14px;
       align-items: center;
-      margin: 12px 18px 0;
-      padding: 16px;
-      border-radius: var(--radius-lg);
-      border: 1px solid rgba(var(--vigilance-rgb), 0.48);
-      background:
-        radial-gradient(circle at 88% 12%, rgba(var(--vigilance-rgb), 0.30), transparent 38%),
-        linear-gradient(145deg, rgba(255,255,255,0.18), rgba(255,255,255,0.07));
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
+      margin: 14px 20px 0;
+      padding: 2px 0 15px;
+      border-bottom: 1px solid rgba(255,255,255,0.14);
     }
 
     .vigilance-orb {
@@ -864,16 +836,19 @@
     .vigilance-details {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 10px;
-      margin: 12px 18px 0;
+      gap: 0;
+      margin: 12px 20px 0;
     }
 
     .vigilance-detail {
       min-height: 60px;
-      padding: 11px 12px;
-      border-radius: var(--radius-md);
-      border: 1px solid rgba(255,255,255,0.13);
-      background: rgba(255,255,255,0.08);
+      padding: 5px 12px;
+      border-left: 1px solid rgba(255,255,255,0.13);
+    }
+
+    .vigilance-detail:first-child {
+      padding-left: 0;
+      border-left: 0;
     }
 
     .vigilance-detail-label {
@@ -938,18 +913,19 @@
     .daily-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-      padding: 18px;
+      gap: 0;
+      padding: 18px 20px;
     }
 
     .day-tile {
       min-height: 168px;
       padding: 14px 8px 12px;
-      border-radius: var(--radius-lg);
-      background: linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0.07));
-      border: 1px solid rgba(255,255,255,0.14);
+      border-left: 1px solid rgba(255,255,255,0.14);
       text-align: center;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,0.12);
+    }
+
+    .day-tile:first-child {
+      border-left: 0;
     }
 
     .day-name {
@@ -1011,8 +987,18 @@
       font-weight: 720;
     }
 
-    .hourly-card {
-      padding-bottom: 18px;
+    .forecast-divider {
+      height: 1px;
+      margin: 0 20px;
+      background: rgba(255,255,255,0.14);
+    }
+
+    .subsection-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 18px 20px 0;
     }
 
     .hourly-strip {
@@ -1036,10 +1022,12 @@
       gap: 8px;
       min-height: 132px;
       padding: 12px 8px;
-      border-radius: 24px;
-      background: linear-gradient(180deg, rgba(255,255,255,0.18), rgba(255,255,255,0.07));
-      border: 1px solid rgba(255,255,255,0.13);
+      border-left: 1px solid rgba(255,255,255,0.13);
       scroll-snap-align: start;
+    }
+
+    .hour-tile:first-child {
+      border-left: 0;
     }
 
     .hour-label,

@@ -72,7 +72,7 @@
         "dailyForecast", "hourlyForecast", "errorBox", "cloudField", "rainField",
         "snowField", "starField", "backButton", "vigilanceCard", "vigilanceBadge", "forecastSource",
         "vigilanceLevel", "vigilancePhenomenon", "vigilancePeriod", "vigilanceUpdated",
-        "nowcastSummary", "nowcastDetail", "nowcastSteps", "riskGrid", "stableAdvice"
+        "nowcastSummary", "nowcastDetail", "nowcastSteps"
       ];
 
       ids.forEach((id) => {
@@ -418,7 +418,6 @@
       elements.rainAmount.textContent = formatDecimal(todayRain);
 
       renderNowcast(data.minutely_15, current.time);
-      renderOperationalGuidance(data, currentHourIndex);
       renderDailyForecast(daily);
       renderHourlyForecast(hourly, currentHourIndex, current);
     }
@@ -437,7 +436,6 @@
       elements.rainChance.textContent = "—";
       elements.rainAmount.textContent = "—";
       renderNowcast(null, null);
-      renderOperationalGuidance(null, 0);
       renderDailyForecast(null);
       renderHourlyForecast(null, 0, null);
     }
@@ -683,64 +681,8 @@
       }
     }
 
-    function renderOperationalGuidance(data, currentHourIndex) {
-      elements.riskGrid.innerHTML = "";
-      if (!data || !data.current || !data.hourly) {
-        elements.stableAdvice.textContent = "Données indisponibles";
-        return;
-      }
-
-      const hourly = data.hourly;
-      const start = Math.max(0, currentHourIndex);
-      const next6Precipitation = sumFinite(hourly.precipitation?.slice(start, start + 6));
-      const next12Snow = sumFinite(hourly.snowfall?.slice(start, start + 12));
-      const next12Temperatures = hourly.temperature_2m?.slice(start, start + 12) || [];
-      const next12Gusts = hourly.wind_gusts_10m?.slice(start, start + 12) || [];
-      const next12Codes = hourly.weather_code?.slice(start, start + 12) || [];
-      const minTemperature = Math.min(data.current.temperature_2m, ...next12Temperatures.filter(Number.isFinite));
-      const maxGust = Math.max(data.current.wind_gusts_10m, ...next12Gusts.filter(Number.isFinite));
-      const todayMax = data.daily?.temperature_2m_max?.[0];
-      const freezingCode = next12Codes.some((code) => [48, 56, 57, 66, 67].includes(code));
-      const stormCode = next12Codes.some((code) => [95, 96, 99].includes(code));
-      const iceRisk = freezingCode || (minTemperature <= 1 && next6Precipitation >= 0.1);
-
-      const risks = [
-        createRisk("Gel", minTemperature <= -1 ? "Fort probable" : minTemperature <= 1 ? "Possible" : "Faible", minTemperature <= -1 ? "danger" : minTemperature <= 1 ? "watch" : "ok"),
-        createRisk("Verglas", iceRisk ? "Risque présent" : "Peu probable", iceRisk ? "danger" : "ok"),
-        createRisk("Vent", maxGust >= 70 ? "Rafales fortes" : maxGust >= 45 ? "À surveiller" : "Modéré", maxGust >= 70 ? "danger" : maxGust >= 45 ? "watch" : "ok"),
-        createRisk("Chaleur", todayMax >= 35 ? "Forte chaleur" : todayMax >= 30 ? "À surveiller" : "Aucun risque", todayMax >= 35 ? "danger" : todayMax >= 30 ? "watch" : "ok"),
-        createRisk("Paddocks", stormCode || maxGust >= 70 || iceRisk ? "Déconseillés" : next6Precipitation >= 3 || maxGust >= 45 || minTemperature <= 0 ? "Prudence" : "Conditions correctes", stormCode || maxGust >= 70 || iceRisk ? "danger" : next6Precipitation >= 3 || maxGust >= 45 || minTemperature <= 0 ? "watch" : "ok"),
-        createRisk("Douche", minTemperature <= 0 ? "Gel probable" : minTemperature <= 3 ? "Prudence gel" : "Conditions correctes", minTemperature <= 0 ? "danger" : minTemperature <= 3 ? "watch" : "ok")
-      ];
-
-      if (next12Snow >= 0.1) risks[0] = createRisk("Neige", formatDecimal(next12Snow) + " cm possibles", "danger");
-      const dangerCount = risks.filter((risk) => risk.status === "danger").length;
-      const watchCount = risks.filter((risk) => risk.status === "watch").length;
-      elements.stableAdvice.textContent = dangerCount ? "Prudence renforcée" : watchCount ? "À surveiller" : "Conditions favorables";
-
-      risks.forEach((risk) => {
-        const item = document.createElement("div");
-        item.className = "risk-item " + risk.status;
-        const label = document.createElement("span");
-        label.className = "risk-label";
-        label.textContent = risk.label;
-        const value = document.createElement("strong");
-        value.textContent = risk.value;
-        item.append(label, value);
-        elements.riskGrid.appendChild(item);
-      });
-    }
-
-    function createRisk(label, value, status) {
-      return { label, value, status };
-    }
-
     function finiteNumber(value) {
       return Number.isFinite(value) ? value : 0;
-    }
-
-    function sumFinite(values) {
-      return Array.isArray(values) ? values.reduce((sum, value) => sum + finiteNumber(value), 0) : 0;
     }
 
     function formatSignedTemp(value) {
