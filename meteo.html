@@ -11,7 +11,7 @@
 <script src="assets/js/ios-pwa-content-clearance.js?v=20261128-headerfix-prod1"></script>
 <script src="assets/js/auth-guard.js?v=20261117-cours-airy-prod1"></script>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/pages/meteo.css?v=20261128-hourly-prod2">
+  <link rel="stylesheet" href="assets/css/pages/meteo.css?v=20261128-rain-vigilance-prod1">
 </head>
 <body class="fullscreen-weather" data-ambiance="sun">
   <div class="weather-stage" aria-hidden="true">
@@ -97,7 +97,7 @@
             <p class="nowcast-detail" id="nowcastDetail">Prévision locale haute résolution</p>
           </div>
         </div>
-        <div class="vigilance-strip" id="vigilanceCard">
+        <a class="vigilance-strip" id="vigilanceCard" href="https://vigilance.meteofrance.fr/fr/aube" target="_blank" rel="noopener" aria-label="Ouvrir le bulletin de vigilance Météo-France pour l'Aube">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M12 3 3.7 18.4a1.7 1.7 0 0 0 1.5 2.6h13.6a1.7 1.7 0 0 0 1.5-2.6L12 3Z"></path>
             <path d="M12 8v5"></path>
@@ -105,7 +105,7 @@
           </svg>
           <strong id="vigilanceBadge">VIGILANCE VERTE</strong>
           <span id="vigilancePhenomenon">Aucun phénomène dangereux signalé</span>
-        </div>
+        </a>
         <p class="vigilance-source">Source : <a href="https://meteoalarm.org" target="_blank" rel="noopener">MeteoAlarm / EUMETNET</a> · Aube</p>
       </article>
 
@@ -142,6 +142,6 @@
   </main>
 
   <script src="./vigilance-data.js?v=20261117-cours-airy-prod1"></script>
-  <script src="assets/js/pages/meteo.js?v=20261128-hourly-prod2"></script>
+  <script src="assets/js/pages/meteo.js?v=20261128-rain-vigilance-prod1"></script>
 </body>
 </html>

@@ -528,7 +528,8 @@
             code: 0,
             min: null,
             max: null,
-            rain: null
+            rain: null,
+            rainTotal: null
           }, i));
         }
         return;
@@ -541,6 +542,7 @@
           min: daily.temperature_2m_min[index],
           max: daily.temperature_2m_max[index],
           rain: daily.precipitation_probability_max[index],
+          rainTotal: daily.precipitation_sum[index],
           consensus: daily._consensus?.[index] || null
         }, index));
       });
@@ -569,7 +571,12 @@
       const rain = document.createElement("div");
       rain.className = "rain-mini";
       const probability = day.rain === null || day.rain === undefined ? "—" : roundNumber(day.rain) + "%";
-      rain.textContent = "Pluie " + probability + formatRainRange(day.consensus);
+      const rainProbability = document.createElement("span");
+      rainProbability.textContent = "Pluie " + probability;
+      const rainAmount = document.createElement("span");
+      rainAmount.className = "rain-amount";
+      rainAmount.textContent = formatRainAmount(day.consensus, day.rainTotal);
+      rain.append(rainProbability, rainAmount);
 
       tile.append(name, date, icon, temps, rain);
       return tile;
@@ -678,13 +685,15 @@
       return value < 10 ? value.toFixed(1).replace(".", ",") : Math.round(value).toString();
     }
 
-    function formatRainRange(consensus) {
-      if (!consensus || !Number.isFinite(consensus.rainMin) || !Number.isFinite(consensus.rainMax)) return "";
-      if (consensus.rainMax < 0.1) return " · 0 mm";
-      if (Math.abs(consensus.rainMax - consensus.rainMin) < 0.1) {
-        return " · " + formatDecimal(consensus.rainMax) + " mm";
+    function formatRainAmount(consensus, fallbackTotal) {
+      if (!consensus || !Number.isFinite(consensus.rainMin) || !Number.isFinite(consensus.rainMax)) {
+        return Number.isFinite(fallbackTotal) ? formatDecimal(fallbackTotal) + " mm" : "— mm";
       }
-      return " · " + formatDecimal(consensus.rainMin) + "–" + formatDecimal(consensus.rainMax) + " mm";
+      if (consensus.rainMax < 0.1) return "0 mm";
+      if (Math.abs(consensus.rainMax - consensus.rainMin) < 0.1) {
+        return formatDecimal(consensus.rainMax) + " mm";
+      }
+      return formatDecimal(consensus.rainMin) + "–" + formatDecimal(consensus.rainMax) + " mm";
     }
 
     function getForecastConfidence(consensus) {
