@@ -11,7 +11,7 @@
 <script src="assets/js/ios-pwa-content-clearance.js?v=20261117-cours-airy-prod1"></script>
 <script src="assets/js/auth-guard.js?v=20261117-cours-airy-prod1"></script>
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/pages/meteo.css?v=20261128-fiabilite-prod1">
+  <link rel="stylesheet" href="assets/css/pages/meteo.css?v=20261128-operations-prod1">
 </head>
 <body class="fullscreen-weather" data-ambiance="sun">
   <div class="weather-stage" aria-hidden="true">
@@ -77,13 +77,48 @@
             <div class="metric-value"><span id="rainChance">--</span><span class="metric-unit">%</span></div>
           </div>
           <div class="metric">
-            <p class="metric-label">Cumul pluie</p>
+            <p class="metric-label">Pluie prévue aujourd’hui</p>
             <div class="metric-value"><span id="rainAmount">--</span><span class="metric-unit">mm</span></div>
           </div>
         </div>
       </article>
 
-      <article class="glass-card vigilance-card" id="vigilanceCard" style="--delay: 180ms">
+      <article class="glass-card nowcast-card" style="--delay: 140ms">
+        <div class="card-header">
+          <p class="eyebrow">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7 17a4 4 0 1 1 1-7.9A5.5 5.5 0 0 1 18.5 11 3 3 0 0 1 18 17H7Z"></path>
+              <path d="m9 20-1 2"></path>
+              <path d="m14 20-1 2"></path>
+            </svg>
+            Pluie à court terme
+          </p>
+          <span class="updated">AROME · 15 min</span>
+        </div>
+        <div class="nowcast-panel">
+          <h2 class="nowcast-summary" id="nowcastSummary">Analyse des 3 prochaines heures…</h2>
+          <p class="nowcast-detail" id="nowcastDetail">Prévision locale haute résolution</p>
+        </div>
+        <div class="nowcast-grid" id="nowcastSteps" aria-live="polite"></div>
+      </article>
+
+      <article class="glass-card stable-card" style="--delay: 200ms">
+        <div class="card-header">
+          <p class="eyebrow">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3 3.7 18.4a1.7 1.7 0 0 0 1.5 2.6h13.6a1.7 1.7 0 0 0 1.5-2.6L12 3Z"></path>
+              <path d="M12 8v5"></path>
+              <path d="M12 17h.01"></path>
+            </svg>
+            Repères écurie
+          </p>
+          <span class="updated" id="stableAdvice">Analyse en cours</span>
+        </div>
+        <div class="risk-grid" id="riskGrid" aria-live="polite"></div>
+        <p class="stable-note">Indications automatiques à confirmer selon les conditions observées sur place.</p>
+      </article>
+
+      <article class="glass-card vigilance-card" id="vigilanceCard" style="--delay: 260ms">
         <div class="card-header">
           <p class="eyebrow">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -121,7 +156,7 @@
         <p class="vigilance-source">Source : <a href="https://meteoalarm.org" target="_blank" rel="noopener">MeteoAlarm / EUMETNET</a> · Aube</p>
       </article>
 
-      <article class="glass-card forecast-card" style="--delay: 280ms">
+      <article class="glass-card forecast-card" style="--delay: 340ms">
         <div class="card-header">
           <p class="eyebrow">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -137,7 +172,7 @@
         <div class="daily-grid" id="dailyForecast" aria-live="polite"></div>
       </article>
 
-      <article class="glass-card hourly-card" style="--delay: 380ms">
+      <article class="glass-card hourly-card" style="--delay: 420ms">
         <div class="card-header">
           <p class="eyebrow">
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -156,6 +191,6 @@
   </main>
 
   <script src="./vigilance-data.js?v=20261117-cours-airy-prod1"></script>
-  <script src="assets/js/pages/meteo.js?v=20261128-fiabilite-prod1"></script>
+  <script src="assets/js/pages/meteo.js?v=20261128-operations-prod1"></script>
 </body>
 </html>

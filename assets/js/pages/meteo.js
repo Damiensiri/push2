@@ -8,7 +8,7 @@
     };
 
     const WEATHER_REFRESH_INTERVAL = 15 * 60 * 1000;
-    const WEATHER_CACHE_KEY = "meteo_brienne_v2";
+    const WEATHER_CACHE_KEY = "meteo_brienne_v3";
     const WEATHER_CACHE_MAX_AGE = 6 * 60 * 60 * 1000;
     const CONSENSUS_MODELS = ["meteofrance_seamless", "icon_seamless", "ecmwf_ifs025"];
 
@@ -71,7 +71,8 @@
         "windGust", "rainChance", "rainAmount",
         "dailyForecast", "hourlyForecast", "errorBox", "cloudField", "rainField",
         "snowField", "starField", "backButton", "vigilanceCard", "vigilanceBadge", "forecastSource",
-        "vigilanceLevel", "vigilancePhenomenon", "vigilancePeriod", "vigilanceUpdated"
+        "vigilanceLevel", "vigilancePhenomenon", "vigilancePeriod", "vigilanceUpdated",
+        "nowcastSummary", "nowcastDetail", "nowcastSteps", "riskGrid", "stableAdvice"
       ];
 
       ids.forEach((id) => {
@@ -251,29 +252,48 @@
         longitude: WEATHER_CONFIG.longitude,
         timezone: WEATHER_CONFIG.timezone,
         forecast_days: "4",
+        forecast_minutely_15: "12",
         current: [
           "temperature_2m",
+          "apparent_temperature",
+          "relative_humidity_2m",
           "weather_code",
           "is_day",
           "wind_speed_10m",
           "wind_gusts_10m",
           "precipitation",
-          "rain"
+          "rain",
+          "snowfall"
+        ].join(","),
+        minutely_15: [
+          "temperature_2m",
+          "precipitation",
+          "rain",
+          "snowfall",
+          "weather_code",
+          "wind_speed_10m",
+          "wind_gusts_10m"
         ].join(","),
         hourly: [
           "temperature_2m",
+          "apparent_temperature",
+          "dew_point_2m",
           "weather_code",
           "is_day",
           "precipitation_probability",
           "precipitation",
-          "wind_speed_10m"
+          "snowfall",
+          "wind_speed_10m",
+          "wind_gusts_10m"
         ].join(","),
         daily: [
           "weather_code",
           "temperature_2m_max",
           "temperature_2m_min",
           "precipitation_sum",
-          "precipitation_probability_max"
+          "snowfall_sum",
+          "precipitation_probability_max",
+          "wind_gusts_10m_max"
         ].join(",")
       });
 
@@ -298,6 +318,7 @@
         forecast_days: "4",
         models: CONSENSUS_MODELS.join(","),
         daily: [
+          "weather_code",
           "temperature_2m_max",
           "temperature_2m_min",
           "precipitation_sum"
@@ -323,13 +344,23 @@
         const rainValues = CONSENSUS_MODELS
           .map((model) => data.daily["precipitation_sum_" + model]?.[index])
           .filter(Number.isFinite);
+        const maxTempValues = CONSENSUS_MODELS
+          .map((model) => data.daily["temperature_2m_max_" + model]?.[index])
+          .filter(Number.isFinite);
+        const minTempValues = CONSENSUS_MODELS
+          .map((model) => data.daily["temperature_2m_min_" + model]?.[index])
+          .filter(Number.isFinite);
 
         if (rainValues.length < 2) return null;
         return {
           date,
           modelCount: rainValues.length,
           rainMin: Math.min(...rainValues),
-          rainMax: Math.max(...rainValues)
+          rainMax: Math.max(...rainValues),
+          maxTempMin: maxTempValues.length ? Math.min(...maxTempValues) : null,
+          maxTempMax: maxTempValues.length ? Math.max(...maxTempValues) : null,
+          minTempMin: minTempValues.length ? Math.min(...minTempValues) : null,
+          minTempMax: minTempValues.length ? Math.max(...minTempValues) : null
         };
       });
     }
@@ -377,16 +408,19 @@
       elements.description.textContent = getWeatherDescription(weatherCode, isDay);
       elements.localTime.textContent = formatLocalTime(current.time);
       elements.updatedAt.textContent = "Actualisé " + formatShortTime(data._fetchedAt || current.time);
-      elements.forecastSource.textContent = daily._consensus?.some(Boolean)
-        ? "Open-Meteo · 3 modèles"
+      const confidence = getForecastConfidence(daily._consensus);
+      elements.forecastSource.textContent = confidence
+        ? "3 modèles · confiance " + confidence
         : "Open-Meteo";
       elements.windSpeed.textContent = roundNumber(current.wind_speed_10m);
       elements.windGust.textContent = roundNumber(current.wind_gusts_10m);
       elements.rainChance.textContent = rainProbability === null ? "0" : roundNumber(rainProbability);
       elements.rainAmount.textContent = formatDecimal(todayRain);
 
+      renderNowcast(data.minutely_15, current.time);
+      renderOperationalGuidance(data, currentHourIndex);
       renderDailyForecast(daily);
-      renderHourlyForecast(hourly, currentHourIndex);
+      renderHourlyForecast(hourly, currentHourIndex, current);
     }
 
     function renderFallbackState() {
@@ -402,8 +436,10 @@
       elements.windGust.textContent = "—";
       elements.rainChance.textContent = "—";
       elements.rainAmount.textContent = "—";
+      renderNowcast(null, null);
+      renderOperationalGuidance(null, 0);
       renderDailyForecast(null);
-      renderHourlyForecast(null, 0);
+      renderHourlyForecast(null, 0, null);
     }
 
     function applyWeatherAmbiance(weatherCode, isDay) {
@@ -478,7 +514,7 @@
       return tile;
     }
 
-    function renderHourlyForecast(hourly, startIndex) {
+    function renderHourlyForecast(hourly, startIndex, current) {
       elements.hourlyForecast.innerHTML = "";
 
       if (!hourly || !hourly.time) {
@@ -489,6 +525,7 @@
       const end = Math.min(hourly.time.length, start + 24);
 
       for (let i = start; i < end; i += 1) {
+        const isCurrent = i === start && current;
         const tile = document.createElement("div");
         tile.className = "hour-tile";
 
@@ -498,11 +535,13 @@
 
         const icon = document.createElement("div");
         icon.className = "hour-icon";
-        renderWeatherIcon(icon, getAmbianceForWeather(hourly.weather_code[i], hourly.is_day[i] === 1));
+        const code = isCurrent ? current.weather_code : hourly.weather_code[i];
+        const isDay = isCurrent ? current.is_day === 1 : hourly.is_day[i] === 1;
+        renderWeatherIcon(icon, getAmbianceForWeather(code, isDay));
 
         const temp = document.createElement("div");
         temp.className = "hour-temp";
-        temp.textContent = formatSignedTemp(hourly.temperature_2m[i]);
+        temp.textContent = formatSignedTemp(isCurrent ? current.temperature_2m : hourly.temperature_2m[i]);
 
         const rain = document.createElement("div");
         rain.className = "hour-rain";
@@ -584,6 +623,124 @@
         return " · " + formatDecimal(consensus.rainMax) + " mm";
       }
       return " · " + formatDecimal(consensus.rainMin) + "–" + formatDecimal(consensus.rainMax) + " mm";
+    }
+
+    function getForecastConfidence(consensus) {
+      const rows = Array.isArray(consensus) ? consensus.filter(Boolean).slice(0, 3) : [];
+      if (rows.length < 2) return "";
+      const rainSpread = Math.max(...rows.map((row) => row.rainMax - row.rainMin));
+      const temperatureSpread = Math.max(...rows.map((row) => {
+        if (!Number.isFinite(row.maxTempMin) || !Number.isFinite(row.maxTempMax)) return 99;
+        return row.maxTempMax - row.maxTempMin;
+      }));
+      if (rainSpread <= 2.5 && temperatureSpread <= 3) return "élevée";
+      if (rainSpread <= 6.5 && temperatureSpread <= 5) return "moyenne";
+      return "faible";
+    }
+
+    function renderNowcast(minutely, currentTime) {
+      elements.nowcastSteps.innerHTML = "";
+      if (!minutely || !Array.isArray(minutely.time) || minutely.time.length === 0) {
+        elements.nowcastSummary.textContent = "Prévision à 15 minutes indisponible";
+        elements.nowcastDetail.textContent = "La prévision horaire reste disponible plus bas.";
+        return;
+      }
+
+      const entries = minutely.time.slice(0, 12).map((time, index) => ({
+        time,
+        precipitation: finiteNumber(minutely.precipitation?.[index]),
+        snowfall: finiteNumber(minutely.snowfall?.[index])
+      }));
+      const firstWetIndex = entries.findIndex((entry) => entry.precipitation >= 0.05 || entry.snowfall >= 0.02);
+      const total = entries.reduce((sum, entry) => sum + entry.precipitation, 0);
+      const snowTotal = entries.reduce((sum, entry) => sum + entry.snowfall, 0);
+
+      if (firstWetIndex < 0) {
+        elements.nowcastSummary.textContent = "Aucune pluie prévue dans les 3 prochaines heures";
+      } else {
+        const first = entries[firstWetIndex];
+        const snow = first.snowfall >= 0.02;
+        const minutes = Math.max(0, Math.round((new Date(first.time) - new Date(currentTime)) / 60000));
+        const timing = minutes <= 15 ? "en cours ou imminente" : "vers " + formatShortTime(first.time) + " (dans " + minutes + " min)";
+        elements.nowcastSummary.textContent = (snow ? "Neige possible " : "Pluie possible ") + timing;
+      }
+
+      elements.nowcastDetail.textContent = "Cumul estimé sur 3 h : " + formatDecimal(total) + " mm" +
+        (snowTotal > 0 ? " · neige " + formatDecimal(snowTotal) + " cm" : "") +
+        " · modèle haute résolution";
+
+      for (let hour = 0; hour < 3; hour += 1) {
+        const slice = entries.slice(hour * 4, hour * 4 + 4);
+        const amount = slice.reduce((sum, entry) => sum + entry.precipitation, 0);
+        const step = document.createElement("div");
+        step.className = "nowcast-step " + (amount >= 1 ? "wet" : amount >= 0.05 ? "damp" : "dry");
+        const label = document.createElement("span");
+        label.textContent = hour === 0 ? "1re heure" : (hour + 1) + "e heure";
+        const value = document.createElement("strong");
+        value.textContent = formatDecimal(amount) + " mm";
+        step.append(label, value);
+        elements.nowcastSteps.appendChild(step);
+      }
+    }
+
+    function renderOperationalGuidance(data, currentHourIndex) {
+      elements.riskGrid.innerHTML = "";
+      if (!data || !data.current || !data.hourly) {
+        elements.stableAdvice.textContent = "Données indisponibles";
+        return;
+      }
+
+      const hourly = data.hourly;
+      const start = Math.max(0, currentHourIndex);
+      const next6Precipitation = sumFinite(hourly.precipitation?.slice(start, start + 6));
+      const next12Snow = sumFinite(hourly.snowfall?.slice(start, start + 12));
+      const next12Temperatures = hourly.temperature_2m?.slice(start, start + 12) || [];
+      const next12Gusts = hourly.wind_gusts_10m?.slice(start, start + 12) || [];
+      const next12Codes = hourly.weather_code?.slice(start, start + 12) || [];
+      const minTemperature = Math.min(data.current.temperature_2m, ...next12Temperatures.filter(Number.isFinite));
+      const maxGust = Math.max(data.current.wind_gusts_10m, ...next12Gusts.filter(Number.isFinite));
+      const todayMax = data.daily?.temperature_2m_max?.[0];
+      const freezingCode = next12Codes.some((code) => [48, 56, 57, 66, 67].includes(code));
+      const stormCode = next12Codes.some((code) => [95, 96, 99].includes(code));
+      const iceRisk = freezingCode || (minTemperature <= 1 && next6Precipitation >= 0.1);
+
+      const risks = [
+        createRisk("Gel", minTemperature <= -1 ? "Fort probable" : minTemperature <= 1 ? "Possible" : "Faible", minTemperature <= -1 ? "danger" : minTemperature <= 1 ? "watch" : "ok"),
+        createRisk("Verglas", iceRisk ? "Risque présent" : "Peu probable", iceRisk ? "danger" : "ok"),
+        createRisk("Vent", maxGust >= 70 ? "Rafales fortes" : maxGust >= 45 ? "À surveiller" : "Modéré", maxGust >= 70 ? "danger" : maxGust >= 45 ? "watch" : "ok"),
+        createRisk("Chaleur", todayMax >= 35 ? "Forte chaleur" : todayMax >= 30 ? "À surveiller" : "Aucun risque", todayMax >= 35 ? "danger" : todayMax >= 30 ? "watch" : "ok"),
+        createRisk("Paddocks", stormCode || maxGust >= 70 || iceRisk ? "Déconseillés" : next6Precipitation >= 3 || maxGust >= 45 || minTemperature <= 0 ? "Prudence" : "Conditions correctes", stormCode || maxGust >= 70 || iceRisk ? "danger" : next6Precipitation >= 3 || maxGust >= 45 || minTemperature <= 0 ? "watch" : "ok"),
+        createRisk("Douche", minTemperature <= 0 ? "Gel probable" : minTemperature <= 3 ? "Prudence gel" : "Conditions correctes", minTemperature <= 0 ? "danger" : minTemperature <= 3 ? "watch" : "ok")
+      ];
+
+      if (next12Snow >= 0.1) risks[0] = createRisk("Neige", formatDecimal(next12Snow) + " cm possibles", "danger");
+      const dangerCount = risks.filter((risk) => risk.status === "danger").length;
+      const watchCount = risks.filter((risk) => risk.status === "watch").length;
+      elements.stableAdvice.textContent = dangerCount ? "Prudence renforcée" : watchCount ? "À surveiller" : "Conditions favorables";
+
+      risks.forEach((risk) => {
+        const item = document.createElement("div");
+        item.className = "risk-item " + risk.status;
+        const label = document.createElement("span");
+        label.className = "risk-label";
+        label.textContent = risk.label;
+        const value = document.createElement("strong");
+        value.textContent = risk.value;
+        item.append(label, value);
+        elements.riskGrid.appendChild(item);
+      });
+    }
+
+    function createRisk(label, value, status) {
+      return { label, value, status };
+    }
+
+    function finiteNumber(value) {
+      return Number.isFinite(value) ? value : 0;
+    }
+
+    function sumFinite(values) {
+      return Array.isArray(values) ? values.reduce((sum, value) => sum + finiteNumber(value), 0) : 0;
     }
 
     function formatSignedTemp(value) {
