@@ -69,7 +69,11 @@ return ""
 
 function render(data){
 
-["carriere","manege"].forEach(espace=>{
+const spaces=["carriere","manege"]
+const hasPeriods=data.some(row=>spaces.includes(row.espace)&&Array.isArray(row.openingPeriods)&&row.openingPeriods.length>0)
+document.getElementById("page").classList.toggle("has-periods",hasPeriods)
+
+spaces.forEach(espace=>{
 
 const row=data.find(e=>e.espace===espace)
 
@@ -89,11 +93,33 @@ document.getElementById(espace+"-statut").innerText=STATUS_LABELS[statut] || ""
 
 const el=document.getElementById(espace+"-horaire")
 const transition=transitionText(row.transition)
-const periods=Array.isArray(row.openingPeriods)?row.openingPeriods.map(period=>`${period.opensAt}–${period.closesAt}`).join(" et "):""
-el.innerText=periods?[periods,transition].filter(Boolean).join(" · "):(row.horaire_special || "").trim() || transition
+const periods=Array.isArray(row.openingPeriods)?row.openingPeriods:[]
+el.innerText=periods.length?transition:(row.horaire_special || "").trim() || transition
 el.hidden=!el.innerText
 
-document.getElementById(espace+"-info").innerText=row.info || ""
+const info=document.getElementById(espace+"-info")
+info.innerText=row.info || ""
+
+let schedule=document.getElementById(espace+"-creneaux")
+if(!schedule && periods.length){
+  schedule=document.createElement("div")
+  schedule.id=espace+"-creneaux"
+  schedule.className="card-periods"
+}
+if(schedule){
+  if(schedule.parentElement!==statusWrap)el.before(schedule)
+  const intervals=periods.map(({opensAt,closesAt})=>`${opensAt}–${closesAt}`)
+  schedule.classList.toggle("is-single-line",intervals.length===2)
+  if(intervals.length<=2){
+    schedule.textContent=intervals.join("\u00a0&\u00a0")
+  }else{
+    schedule.replaceChildren(...intervals.map((text,index)=>{
+      const interval=document.createElement("span")
+      interval.textContent=index?`& ${text}`:text
+      return interval
+    }))
+  }
+}
 
 })
 
