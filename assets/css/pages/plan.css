@@ -352,6 +352,8 @@
 
 #info{
   margin-top:8px;
+  color:#ffb23f;
+  white-space:pre-line;
   font-size:14px;
   font-weight:550;
   line-height:1.7;
@@ -428,8 +430,7 @@
   }
 
   .value,
-  #horaire,
-  #info{
+  #horaire{
     color:var(--text-main);
   }
 

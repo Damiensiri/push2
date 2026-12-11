@@ -75,6 +75,7 @@ DATA=d;
 localStorage.setItem(CACHE_KEY,JSON.stringify(d));
 localStorage.setItem(CACHE_CONFIRMED_AT_KEY,String(Date.now()));
 renderIcons(d);
+if(panel.classList.contains("active")) openSpace(panel.dataset.espace,false);
 if(syncPending) confirmSync();
 })
 .catch(()=>{
@@ -156,7 +157,7 @@ window.addEventListener("online",()=>{
 if(syncPending) loadData();
 });
 
-function openSpace(espace){
+function openSpace(espace,animate=true){
 
 setPanelIcon(espace);
 
@@ -187,7 +188,9 @@ statut.style.color=statusColors[status]||"";
 horaire.innerText=(e.horaire_special||"").trim()||transitionText(e.transition);
 horaire.hidden=!horaire.innerText;
 
-info.innerText=e.info||"Aucune info";
+info.textContent=(e.info||"").trim();
+document.getElementById("spaceInfoRow").hidden=!info.textContent;
+WorkReservationPreview.render(document.getElementById("spaceReservations"),e.reservationDays);
 
 /* couleur halo */
 
@@ -197,6 +200,7 @@ haloCircle.style.stroke=color;
 
 /* animation halo */
 
+if(animate){
 haloCircle.style.transition="none";
 haloCircle.style.strokeDashoffset="188";
 
@@ -204,6 +208,7 @@ setTimeout(()=>{
 haloCircle.style.transition="stroke-dashoffset 0.9s ease";
 haloCircle.style.strokeDashoffset="0";
 },50);
+}
 
 /* options */
 
@@ -238,6 +243,7 @@ reserveBox.style.display="block";
 reserveBox.style.display="none";
 }
 
+panel.dataset.espace=espace;
 panel.classList.add("active");
 
 }
