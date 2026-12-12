@@ -27,6 +27,10 @@ export async function initializePushPreferences(user,token){
   let sdk=null;
   let busy=false;
   let syncRequest=null;
+  let serverChoice=null;
+  let restoreRequest=null;
+  let lastRestoreToken=null;
+  let refreshRequest=null;
   let registeredId=null;
   let registrationFailed=false;
   let verificationVersion=0;
@@ -52,6 +56,7 @@ export async function initializePushPreferences(user,token){
     const pending=readLocal();
     if(!pending?.pending)return Promise.resolve();
     syncRequest=api(preferencePath,"PUT",{choice:pending.choice}).then(()=>{
+      serverChoice=pending.choice;
       const latest=readLocal();
       if(latest?.choice===pending.choice&&latest.pending)storeLocal(latest.choice);
     }).catch(()=>{}).finally(()=>{
@@ -69,6 +74,7 @@ export async function initializePushPreferences(user,token){
       const data=await api(preferencePath);
       if(version===choiceVersion&&!readLocal()?.pending){
         choiceConfirmed=true;
+        serverChoice=data.choice;
         storeLocal(data.choice);
       }
     }catch(error){}
@@ -91,11 +97,12 @@ export async function initializePushPreferences(user,token){
     const native=permission();
     const current=subscription();
     const enabledOnDevice=allowed&&native==="granted"&&current?.optedIn===true;
+    const restoring=allowed&&Boolean(restoreRequest);
     const pending=readLocal()?.pending;
     const active=enabledOnDevice&&!pending&&Boolean(registeredId)&&registeredId===current.id;
     enable.textContent=enabledOnDevice&&!active?"Vérifier l’abonnement":"Activer les notifications";
     enable.hidden=active;
-    enable.disabled=busy||!supported()||native==="denied";
+    enable.disabled=busy||restoring||!supported()||native==="denied";
     disable.hidden=declined;
     disable.disabled=busy;
     const label=active?"Notifications actives sur cet appareil.":
@@ -103,7 +110,7 @@ export async function initializePushPreferences(user,token){
       native==="denied"?"Notifications bloquées dans les réglages de cet appareil.":
       !supported()?"Sur iPhone, ouvrez la PWA depuis l’écran d’accueil pour activer les notifications.":
       enabledOnDevice&&registrationFailed?"Impossible de synchroniser l’abonnement. Réessayez.":
-      enabledOnDevice?"Synchronisation de l’abonnement en cours.":
+      enabledOnDevice||restoring?"Synchronisation de l’abonnement en cours.":
       allowed?"Notifications à activer sur cet appareil.":"Choisissez si vous souhaitez recevoir des notifications sur cet appareil.";
     feedback.textContent=label+(pending?" Choix en attente de synchronisation.":"");
   }
@@ -111,6 +118,19 @@ export async function initializePushPreferences(user,token){
   async function verifySubscription(){
     const version=++verificationVersion;
     const current=subscription();
+    if(!busy&&choice==="accepted"&&serverChoice==="accepted"&&permission()==="granted"
+      &&current?.optedIn===false&&current.token&&current.token!==lastRestoreToken&&!restoreRequest){
+      // With an existing push token, OneSignal can opt in without requesting permission.
+      lastRestoreToken=current.token;
+      restoreRequest=(async()=>current.optIn())().catch(()=>{});
+      updateControls();
+    }
+    if(restoreRequest){
+      const pending=restoreRequest;
+      await pending;
+      if(restoreRequest===pending)restoreRequest=null;
+    }
+    if(version!==verificationVersion)return;
     const optedIn=permission()==="granted"&&current?.optedIn===true;
     if(!optedIn||choice!=="accepted"||registeredId!==current.id)registeredId=null;
     registrationFailed=false;
@@ -186,7 +206,15 @@ export async function initializePushPreferences(user,token){
       event.preventDefault();
       void setChoice("declined");
     });
-    window.addEventListener("online",()=>loadChoice().then(verifySubscription).catch(()=>{}));
+    const refresh=()=>{
+      if(busy||refreshRequest)return;
+      lastRestoreToken=null;
+      refreshRequest=loadChoice().then(()=>{
+        if(!busy)return verifySubscription();
+      }).catch(()=>{}).finally(()=>{refreshRequest=null;});
+    };
+    window.addEventListener("online",refresh);
+    window.addEventListener("pageshow",event=>{if(event.persisted)refresh();});
     window.addEventListener("storage",event=>{
       if(event.key!==key)return;
       choiceVersion++;
@@ -195,7 +223,7 @@ export async function initializePushPreferences(user,token){
       if(!busy)verifySubscription().catch(()=>{});
     });
     document.addEventListener("visibilitychange",()=>{
-      if(document.visibilityState==="visible")loadChoice().then(verifySubscription).catch(()=>{});
+      if(document.visibilityState==="visible")refresh();
     });
   }
 
@@ -226,8 +254,9 @@ export async function initializePushPreferences(user,token){
         promptOptions:{slidedown:{prompts:[{type:"push",autoPrompt:false}]}}});
       await OneSignal.login(`prod-user-${user.id}`);
       sdk=OneSignal;
-      subscription().addEventListener("change",()=>{if(!busy)verifySubscription().catch(()=>{});});
-      sdk.Notifications.addEventListener("permissionChange",()=>{if(!busy)verifySubscription().catch(()=>{});});
+      const check=()=>{if(!busy&&!restoreRequest)verifySubscription().catch(()=>{});};
+      subscription().addEventListener("change",check);
+      sdk.Notifications.addEventListener("permissionChange",check);
       await verifySubscription().catch(()=>{});
       if(invitation&&choiceConfirmed&&choice===null&&supported())invitation.showModal();
     }catch(error){
