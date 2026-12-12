@@ -11,12 +11,12 @@ headers:{authorization:"Bearer "+token},cache:"no-store"
 }).then(response=>{
 if(!response.ok)throw new Error("Session invalide");
 document.documentElement.style.visibility="";
-const startPush=()=>response.json()
-  .then(({user})=>import(preferencesUrl.href).then(({initializePushPreferences})=>initializePushPreferences(user,token)))
-  .catch(()=>{});
-if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",startPush,{once:true});
-else startPush();
 if(location.pathname.endsWith("/meteo.html")){
+  const startPush=()=>response.json()
+    .then(({user})=>import(preferencesUrl.href).then(({initializePushPreferences})=>initializePushPreferences(user,token)))
+    .catch(()=>{});
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",startPush,{once:true});
+  else startPush();
   import(activityUrl.href).then(({trackPageActivity})=>trackPageActivity(token)).catch(()=>{});
 }
 }).catch(()=>{
