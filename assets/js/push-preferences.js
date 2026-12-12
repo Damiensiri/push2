@@ -27,6 +27,9 @@ export async function initializePushPreferences(user,token){
   let sdk=null;
   let busy=false;
   let syncRequest=null;
+  let registeredId=null;
+  let registrationFailed=false;
+  let verificationVersion=0;
 
   async function api(path,method="GET",body=null){
     if(localStorage.getItem("ecurie_prod_session")!==token)throw new Error("Session modifiée");
@@ -76,8 +79,8 @@ export async function initializePushPreferences(user,token){
   const supported=()=>sdk?.Notifications?.isPushSupported?.()===true;
 
   async function saveSubscription(id,method="PUT"){
-    if(!id)return;
-    await api("subscription",method,{subscriptionId:id,installationId:installation});
+    if(!id)return null;
+    return api("subscription",method,{subscriptionId:id,installationId:installation});
   }
 
   function updateControls(){
@@ -86,7 +89,11 @@ export async function initializePushPreferences(user,token){
     const allowed=choice==="accepted";
     const declined=choice==="declined";
     const native=permission();
-    const active=allowed&&native==="granted"&&subscription()?.optedIn===true;
+    const current=subscription();
+    const enabledOnDevice=allowed&&native==="granted"&&current?.optedIn===true;
+    const pending=readLocal()?.pending;
+    const active=enabledOnDevice&&!pending&&Boolean(registeredId)&&registeredId===current.id;
+    enable.textContent=enabledOnDevice&&!active?"Vérifier l’abonnement":"Activer les notifications";
     enable.hidden=active;
     enable.disabled=busy||!supported()||native==="denied";
     disable.hidden=declined;
@@ -95,26 +102,63 @@ export async function initializePushPreferences(user,token){
       declined?"Notifications désactivées sur cet appareil.":
       native==="denied"?"Notifications bloquées dans les réglages de cet appareil.":
       !supported()?"Sur iPhone, ouvrez la PWA depuis l’écran d’accueil pour activer les notifications.":
+      enabledOnDevice&&registrationFailed?"Impossible de synchroniser l’abonnement. Réessayez.":
+      enabledOnDevice?"Synchronisation de l’abonnement en cours.":
       allowed?"Notifications à activer sur cet appareil.":"Choisissez si vous souhaitez recevoir des notifications sur cet appareil.";
-    feedback.textContent=label+(readLocal()?.pending?" Choix en attente de synchronisation.":"");
+    feedback.textContent=label+(pending?" Choix en attente de synchronisation.":"");
   }
 
   async function verifySubscription(){
-    updateControls();
+    const version=++verificationVersion;
     const current=subscription();
+    const optedIn=permission()==="granted"&&current?.optedIn===true;
+    if(!optedIn||choice!=="accepted"||registeredId!==current.id)registeredId=null;
+    registrationFailed=false;
+    updateControls();
     if(!current)return;
     if(choice==="declined"){
+      const id=current.id;
       if(current.optedIn===true)await current.optOut();
-      await saveSubscription(current.id,"DELETE");
-    }else if(choice==="accepted"&&permission()==="granted"&&current.optedIn===true){
-      await saveSubscription(current.id);
+      await saveSubscription(id,"DELETE");
+      return;
     }
-    updateControls();
+    if(!optedIn)return;
+    // Keep an existing OneSignal opt-in when there is no recorded choice for this installation.
+    if(choice===null&&choiceConfirmed){
+      choiceVersion++;
+      storeLocal("accepted",true);
+      invitation?.close();
+    }
+    if(choice!=="accepted")return;
+    if(!current.id){
+      updateControls();
+      return;
+    }
+    const id=current.id;
+    await syncChoice();
+    if(version!==verificationVersion||choice!=="accepted"||current.id!==id)return;
+    try{
+      if(readLocal()?.pending)throw new Error("Choix en attente de synchronisation");
+      const result=await saveSubscription(id);
+      if(result?.registered!==true)throw new Error("Abonnement non enregistré");
+      if(version===verificationVersion&&choice==="accepted"&&permission()==="granted"&&current.optedIn===true&&current.id===id){
+        registeredId=id;
+      }
+    }catch{
+      if(version===verificationVersion){
+        registeredId=null;
+        registrationFailed=true;
+      }
+    }
+    if(version===verificationVersion)updateControls();
   }
 
   async function setChoice(value){
     if(busy)return;
     busy=true;
+    verificationVersion++;
+    registeredId=null;
+    registrationFailed=false;
     choiceVersion++;
     choiceConfirmed=true;
     storeLocal(value,true);
@@ -142,7 +186,7 @@ export async function initializePushPreferences(user,token){
       event.preventDefault();
       void setChoice("declined");
     });
-    window.addEventListener("online",()=>syncChoice().then(verifySubscription).catch(()=>{}));
+    window.addEventListener("online",()=>loadChoice().then(verifySubscription).catch(()=>{}));
     window.addEventListener("storage",event=>{
       if(event.key!==key)return;
       choiceVersion++;
@@ -170,6 +214,7 @@ export async function initializePushPreferences(user,token){
   window.EcuriePushIdentity={
     async logout(){
       if(!sdk)return;
+      verificationVersion++;
       try{await saveSubscription(subscription()?.id,"DELETE");}catch(error){}
       try{await sdk.logout();}catch(error){}
     }
