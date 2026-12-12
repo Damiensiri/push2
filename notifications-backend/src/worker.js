@@ -311,6 +311,30 @@ export default{
         }
       }
 
+      if(url.pathname==="/api/push/preference"&&["GET","PUT"].includes(request.method)){
+        const viewer=await authenticatedUser(request,env);
+        if(!viewer)return json({error:"Non autorisé"},401,cors);
+        const installationId=url.searchParams.get("installationId")||"";
+        if(!isValidPushInstallationId(installationId))return json({error:"Installation push invalide"},400,cors);
+        if(request.method==="PUT"){
+          const input=await readJson(request).catch(()=>null);
+          const choice=input?.choice;
+          if(choice!=="accepted"&&choice!=="declined")return json({error:"Choix de notifications invalide"},400,cors);
+          const statements=[env.DB.prepare(`INSERT INTO user_push_preferences(user_id,installation_id,choice,updated_at)
+            VALUES(?,?,?,?) ON CONFLICT(user_id,installation_id) DO UPDATE SET choice=excluded.choice,updated_at=excluded.updated_at`)
+            .bind(viewer.id,installationId,choice,new Date().toISOString())];
+          if(choice==="declined"){
+            statements.push(env.DB.prepare("DELETE FROM user_push_subscriptions WHERE user_id=? AND installation_id=?")
+              .bind(viewer.id,installationId));
+          }
+          await env.DB.batch(statements);
+          return json({choice},200,cors);
+        }
+        const preference=await env.DB.prepare("SELECT choice FROM user_push_preferences WHERE user_id=? AND installation_id=?")
+          .bind(viewer.id,installationId).first();
+        return json({choice:preference?.choice||null},200,cors);
+      }
+
       if(url.pathname==="/api/push/subscription"){
         const viewer=await authenticatedUser(request,env);
         if(!viewer)return json({error:"Non autorisé"},401,cors);
@@ -321,16 +345,20 @@ export default{
           if(request.method==="PUT"&&!isValidPushInstallationId(installationId))return json({error:"Installation push invalide"},400,cors);
           if(request.method==="PUT"){
             const now=new Date().toISOString();
-            await env.DB.batch([
-              env.DB.prepare("DELETE FROM user_push_subscriptions WHERE user_id=? AND installation_id IS NULL").bind(viewer.id),
+            const updates=await env.DB.batch([
+              env.DB.prepare(`DELETE FROM user_push_subscriptions WHERE user_id=? AND installation_id IS NULL
+                AND NOT EXISTS(SELECT 1 FROM user_push_preferences WHERE user_id=? AND installation_id=? AND choice='declined')`)
+                .bind(viewer.id,viewer.id,installationId),
               env.DB.prepare("DELETE FROM user_push_subscriptions WHERE user_id=? AND installation_id=? AND subscription_id<>?")
                 .bind(viewer.id,installationId,subscriptionId),
               env.DB.prepare(`INSERT INTO user_push_subscriptions(subscription_id,user_id,installation_id,created_at,updated_at)
-                VALUES(?,?,?,?,?) ON CONFLICT(subscription_id) DO UPDATE SET user_id=excluded.user_id,
+                SELECT ?,?,?,?,? WHERE NOT EXISTS(
+                  SELECT 1 FROM user_push_preferences WHERE user_id=? AND installation_id=? AND choice='declined'
+                ) ON CONFLICT(subscription_id) DO UPDATE SET user_id=excluded.user_id,
                 installation_id=excluded.installation_id,updated_at=excluded.updated_at`)
-                .bind(subscriptionId,viewer.id,installationId,now,now)
+                .bind(subscriptionId,viewer.id,installationId,now,now,viewer.id,installationId)
             ]);
-            return json({registered:true},200,cors);
+            return json({registered:Boolean(updates.at(-1)?.meta.changes)},200,cors);
           }
           await env.DB.prepare("DELETE FROM user_push_subscriptions WHERE subscription_id=? AND user_id=?")
             .bind(subscriptionId,viewer.id).run();
@@ -2997,26 +3025,27 @@ async function sendRequestedPush(env,alert){
   const publicAlertId=alert.alert_id??alert.id;
   const detailUrl=`https://app.damiensiri.com/detail.html?id=${encodeURIComponent(publicAlertId)}`;
   try{
-    const response=await fetch("https://api.onesignal.com/notifications",{
-      method:"POST",
-      headers:{
-        "authorization":`Key ${env.ONESIGNAL_REST_API_KEY}`,
-        "content-type":"application/json; charset=utf-8"
-      },
-      body:JSON.stringify({
-        app_id:env.ONESIGNAL_APP_ID,
-        included_segments:["All"],
-        headings:{fr:alert.titre,en:alert.titre},
-        contents:{fr:plainTextMessage(alert.message),en:plainTextMessage(alert.message)},
-        url:detailUrl
-      })
+    const recipients=await env.DB.prepare(`
+      SELECT s.subscription_id FROM user_push_subscriptions s
+      JOIN users u ON u.id=s.user_id AND u.status='active'
+      WHERE NOT EXISTS(SELECT 1 FROM admin_push_subscriptions a WHERE a.subscription_id=s.subscription_id)
+        AND NOT EXISTS(SELECT 1 FROM user_push_preferences p
+          WHERE p.user_id=s.user_id AND p.installation_id=s.installation_id AND p.choice='declined')
+      LIMIT 20001
+    `).all();
+    const subscriptionIds=recipients.results.map(row=>row.subscription_id);
+    if(!subscriptionIds.length)return{enabled:true,status:"failed",error:"Aucun appareil client abonné"};
+    if(subscriptionIds.length>20000)return{enabled:true,status:"failed",error:"La liste des appareils clients dépasse la limite OneSignal"};
+
+    const result=await sendOneSignalPush(env,{
+      app_id:env.ONESIGNAL_APP_ID,
+      include_subscription_ids:subscriptionIds,
+      headings:{fr:alert.titre,en:alert.titre},
+      contents:{fr:plainTextMessage(alert.message),en:plainTextMessage(alert.message)},
+      url:detailUrl
     });
-    const data=await response.json().catch(()=>({}));
-    if(!response.ok||data.errors){
-      const detail=Array.isArray(data.errors)?data.errors.join(", "):data.errors||`HTTP ${response.status}`;
-      return{enabled:true,status:"failed",error:String(detail)};
-    }
-    return{enabled:true,status:"sent",id:data.id||null,sentAt:new Date().toISOString()};
+    if(!result.sent)return{enabled:true,status:"failed",error:result.error};
+    return{enabled:true,status:"sent",id:result.id,sentAt:new Date().toISOString(),skippedSubscriptions:result.skippedSubscriptions};
   }catch(error){
     return{enabled:true,status:"failed",error:String(error?.message||error)};
   }
@@ -3140,9 +3169,22 @@ async function sendOneSignalPush(env,payload){
       clearTimeout(timeout);
     }
     const data=await response.json().catch(()=>({}));
-    if(!response.ok||data.errors)return{sent:false,error:data.errors||`HTTP ${response.status}`};
-    if(Number(data.recipients)===0)return{sent:false,error:"Aucun destinataire OneSignal actif"};
-    return{sent:true,id:data.id||null,recipients:Number(data.recipients)||null};
+    const errors=data?.errors;
+    const invalidSubscriptions=new Set([
+      ...(Array.isArray(errors?.invalid_player_ids)?errors.invalid_player_ids:[]),
+      ...(Array.isArray(errors?.invalid_subscription_ids)?errors.invalid_subscription_ids:[])
+    ]);
+    const recipients=data?.recipients==null?null:Number(data.recipients);
+    const id=typeof data?.id==="string"?data.id.trim():"";
+    // OneSignal can create the message while reporting invalid subscriptions.
+    if(response.ok&&id&&recipients!==0){
+      return{sent:true,id,recipients:recipients||null,skippedSubscriptions:invalidSubscriptions.size};
+    }
+    const errorMessages=(Array.isArray(errors)?errors:[errors])
+      .filter(message=>typeof message==="string"&&message.trim()).join(" · ");
+    if(!response.ok)return{sent:false,error:errorMessages||`Erreur OneSignal (HTTP ${response.status})`};
+    if(recipients===0||invalidSubscriptions.size)return{sent:false,error:"Aucun destinataire OneSignal actif"};
+    return{sent:false,error:errorMessages||"OneSignal n’a pas confirmé l’envoi"};
   }catch(error){
     return{sent:false,error:String(error?.message||error)};
   }
