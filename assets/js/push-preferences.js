@@ -19,7 +19,6 @@ export async function initializePushPreferences(user,token){
   function readLocal(){
     try{return JSON.parse(localStorage.getItem(key));}catch{return null;}
   }
-  if(!invitation&&!controls&&browserPermission()!=="granted"&&!readLocal()?.pending)return;
   const preferencePath="preference?"+new URLSearchParams({installationId:installation});
   let choice=readLocal()?.choice||null;
   let choiceConfirmed=Boolean(choice);
@@ -34,6 +33,10 @@ export async function initializePushPreferences(user,token){
   let registeredId=null;
   let registrationFailed=false;
   let verificationVersion=0;
+  let reactivationDialog=null;
+  let reactivationTimer=null;
+  let reactivationShown=false;
+  const reactivationKey=`${key}:reactivation-dismissed`;
 
   async function api(path,method="GET",body=null){
     if(localStorage.getItem("ecurie_prod_session")!==token)throw new Error("Session modifiée");
@@ -83,6 +86,72 @@ export async function initializePushPreferences(user,token){
   const subscription=()=>sdk?.User?.PushSubscription;
   const permission=()=>sdk?.Notifications?.permissionNative||browserPermission();
   const supported=()=>sdk?.Notifications?.isPushSupported?.()===true;
+
+  function needsReactivation(){
+    return !busy&&!restoreRequest&&choice==="accepted"&&serverChoice==="accepted"
+      &&supported()&&(permission()!=="granted"||subscription()?.optedIn===false);
+  }
+
+  function dismissReactivation(){
+    try{sessionStorage.setItem(reactivationKey,"1");}catch{}
+    reactivationDialog?.close();
+  }
+
+  function updateReactivation(){
+    clearTimeout(reactivationTimer);
+    if(!needsReactivation()){
+      if(reactivationDialog?.open)reactivationDialog.close();
+      return;
+    }
+    if(reactivationShown||document.visibilityState==="hidden")return;
+    try{if(sessionStorage.getItem(reactivationKey)==="1")return;}catch{}
+    reactivationTimer=setTimeout(()=>{
+      if(!needsReactivation()||document.visibilityState==="hidden")return;
+      const otherDialog=document.querySelector("dialog[open]");
+      if(otherDialog){
+        otherDialog.addEventListener("close",updateReactivation,{once:true});
+        return;
+      }
+
+      const blocked=permission()==="denied";
+      if(!document.querySelector('link[href*="/css/push-preferences.css"]')){
+        const stylesheet=document.createElement("link");
+        const url=new URL("../css/push-preferences.css",import.meta.url);
+        url.search=new URL(import.meta.url).search;
+        stylesheet.rel="stylesheet";
+        stylesheet.href=url.href;
+        document.head.appendChild(stylesheet);
+      }
+      const dialog=document.createElement("dialog");
+      dialog.id="pushReactivation";
+      dialog.className="push-invitation";
+      dialog.setAttribute("aria-labelledby","pushReactivationTitle");
+      dialog.setAttribute("aria-describedby","pushReactivationMessage");
+      dialog.innerHTML=`
+        <h2 id="pushReactivationTitle">Réactiver les notifications</h2>
+        <p id="pushReactivationMessage">${blocked
+          ?"Pour recevoir à nouveau les alertes et les rappels, autorisez les notifications de l’écurie dans les réglages de cet appareil."
+          :"Réactivez les notifications sur cet appareil pour recevoir à nouveau les alertes et les rappels."}</p>
+        <div class="push-actions">
+          <button type="button" class="${blocked?"push-primary":"push-secondary"}" data-dismiss autofocus>${blocked?"J’ai compris":"Plus tard"}</button>
+          ${blocked?"":'<button type="button" class="push-primary" data-reactivate>Réactiver</button>'}
+        </div>`;
+      dialog.querySelector("[data-dismiss]").addEventListener("click",dismissReactivation);
+      dialog.querySelector("[data-reactivate]")?.addEventListener("click",()=>{
+        dismissReactivation();
+        void setChoice("accepted");
+      });
+      dialog.addEventListener("cancel",event=>{
+        event.preventDefault();
+        dismissReactivation();
+      });
+      dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+      document.body.appendChild(dialog);
+      reactivationDialog=dialog;
+      reactivationShown=true;
+      dialog.showModal();
+    },1200);
+  }
 
   async function saveSubscription(id,method="PUT"){
     if(!id)return null;
@@ -135,6 +204,7 @@ export async function initializePushPreferences(user,token){
     if(!optedIn||choice!=="accepted"||registeredId!==current.id)registeredId=null;
     registrationFailed=false;
     updateControls();
+    updateReactivation();
     if(!current)return;
     if(choice==="declined"){
       const id=current.id;
@@ -184,6 +254,7 @@ export async function initializePushPreferences(user,token){
     storeLocal(value,true);
     invitation?.close();
     updateControls();
+    updateReactivation();
     const saved=syncChoice();
     try{
       if(value==="accepted"&&supported()){
@@ -194,7 +265,11 @@ export async function initializePushPreferences(user,token){
       await saved;
       await verifySubscription();
     }catch(error){}
-    finally{busy=false;updateControls();}
+    finally{
+      busy=false;
+      updateControls();
+      updateReactivation();
+    }
   }
 
   function mountActions(){
@@ -230,7 +305,7 @@ export async function initializePushPreferences(user,token){
   mountActions();
   await loadChoice();
   updateControls();
-  if(!invitation&&!controls&&browserPermission()!=="granted")return;
+  if(!invitation&&!controls&&choice!=="accepted"&&browserPermission()!=="granted")return;
   if(invitation&&choice==="declined"&&!controls&&browserPermission()!=="granted")return;
 
   // Typical Site settings can inject the vendor prompt independently of our own dialog.
