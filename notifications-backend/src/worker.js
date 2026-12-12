@@ -417,9 +417,9 @@ export default{
             VALUES(?,?,?,?,?,?)`).bind(result.meta.last_row_id,item.productId,item.name,item.unitPriceCents,item.quantity,item.lineTotalCents)));
         }catch(error){await env.DB.prepare("DELETE FROM orders WHERE id=?").bind(result.meta.last_row_id).run();throw error;}
         const order=(await loadOrders(env,"WHERE o.id=?",[result.meta.last_row_id]))[0];
-        await notifyRealtime(env,"orders");
+        ctx.waitUntil(sendAdminEventPush(env,"Nouvelle commande",`${viewer.first_name} — ${order.items.length} article(s), ${order.total.toFixed(2).replace(".",",")} €`,"orders.html"));
+        ctx.waitUntil(notifyRealtime(env,"orders").catch(error=>console.error("Actualisation des commandes indisponible",error?.message)));
         const email=await sendOrderEmail(env,"order_confirmation",order,viewer);
-        await sendAdminEventPush(env,"Nouvelle commande",`${viewer.first_name} — ${order.items.length} article(s), ${order.total.toFixed(2).replace(".",",")} €`,"orders.html");
         return json({order,email},201,cors);
       }
 
@@ -3182,11 +3182,11 @@ async function sendOneSignalPush(env,payload){
     }
     const errorMessages=(Array.isArray(errors)?errors:[errors])
       .filter(message=>typeof message==="string"&&message.trim()).join(" · ");
-    if(!response.ok)return{sent:false,error:errorMessages||`Erreur OneSignal (HTTP ${response.status})`};
-    if(recipients===0||invalidSubscriptions.size)return{sent:false,error:"Aucun destinataire OneSignal actif"};
-    return{sent:false,error:errorMessages||"OneSignal n’a pas confirmé l’envoi"};
+    if(!response.ok)return{sent:false,error:errorMessages||`Erreur OneSignal (HTTP ${response.status})`,errorCode:`HTTP ${response.status}`};
+    if(recipients===0||invalidSubscriptions.size)return{sent:false,error:"Aucun destinataire OneSignal actif",errorCode:"no-active-subscribers"};
+    return{sent:false,error:errorMessages||"OneSignal n’a pas confirmé l’envoi",errorCode:"no-message-id"};
   }catch(error){
-    return{sent:false,error:String(error?.message||error)};
+    return{sent:false,error:String(error?.message||error),errorCode:"connection-error"};
   }
 }
 
@@ -4160,21 +4160,26 @@ async function notifyRealtime(env,type){
 }
 
 async function sendAdminEventPush(env,title,message,page){
-  if(!env.ADMIN_ONESIGNAL_APP_ID||!env.ADMIN_ONESIGNAL_REST_API_KEY)return{sent:false,disabled:true};
+  function report(status,details={}){
+    const logResult={type:"backstage-push",page,status,...details};
+    if(status==="accepted")console.log(JSON.stringify(logResult));
+    else console.warn(JSON.stringify(logResult));
+    return{sent:status==="accepted",...details};
+  }
+  if(!env.ADMIN_ONESIGNAL_APP_ID||!env.ADMIN_ONESIGNAL_REST_API_KEY)return report("disabled");
   try{
     const result=await env.DB.prepare("SELECT subscription_id FROM admin_push_subscriptions ORDER BY updated_at DESC").all();
     const subscriptionIds=result.results.map(row=>row.subscription_id).filter(Boolean);
-    if(!subscriptionIds.length)return{sent:false,noSubscribers:true};
-    const response=await fetch("https://api.onesignal.com/notifications",{method:"POST",headers:{
-      "authorization":`Key ${env.ADMIN_ONESIGNAL_REST_API_KEY}`,"content-type":"application/json; charset=utf-8"},body:JSON.stringify({
-        app_id:env.ADMIN_ONESIGNAL_APP_ID,include_subscription_ids:subscriptionIds,
-        headings:{fr:title,en:title},contents:{fr:message,en:message},
-        url:`https://backstage.damiensiri.com/${page}`
-      })});
-    const data=await response.json().catch(()=>({}));
-    return{sent:Boolean(response.ok&&data.id),id:data.id||null,error:data.errors||null};
-  }catch(error){
-    return{sent:false,error:String(error?.message||error)};
+    if(!subscriptionIds.length)return report("no-subscribers");
+    const push=await sendOneSignalPush({...env,ONESIGNAL_REST_API_KEY:env.ADMIN_ONESIGNAL_REST_API_KEY},{
+      app_id:env.ADMIN_ONESIGNAL_APP_ID,include_subscription_ids:subscriptionIds,
+      headings:{fr:title,en:title},contents:{fr:message,en:message},
+      url:`https://backstage.damiensiri.com/${page}`
+    });
+    if(!push.sent)return report("rejected",{targeted:subscriptionIds.length,reason:push.errorCode});
+    return report("accepted",{targeted:subscriptionIds.length,id:push.id,skipped:push.skippedSubscriptions});
+  }catch{
+    return report("unavailable");
   }
 }
 
