@@ -1,0 +1,252 @@
+const API = "https://ecurie-notifications-prod.damiensiri-pro.workers.dev/api/activity-bookings";
+const activities = {longe: "Longe", liberte: "Liberté"};
+const spaces = {carriere: "Carrière", manege: "Manège"};
+const formatDate = new Intl.DateTimeFormat("fr-FR", {dateStyle: "long", timeZone: "UTC"});
+const dateOption = new Intl.DateTimeFormat("fr-FR", {weekday: "short", day: "numeric", month: "short", timeZone: "UTC"});
+const reservationsPage = "mesreservations.html?v=20261221-reservations-activites-prod1";
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+async function api(path = "", options = {}) {
+  const response = await fetch(API + path, {...options, cache: "no-store", headers: {
+    authorization: "Bearer " + (localStorage.getItem("ecurie_prod_session") || ""),
+    ...(options.body ? {"content-type": "application/json"} : {})
+  }});
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Planning indisponible. Réessayez dans un instant.");
+  return data;
+}
+
+function slotRow(title, info) {
+  const row = element("article", "", "activity-slot");
+  const description = element("div");
+  description.append(element("strong", title), element("small", info));
+  row.append(description);
+  return row;
+}
+
+function mountPlanner() {
+  const params = new URLSearchParams(location.search);
+  const activity = params.get("activity") === "liberte" ? "liberte" : "longe";
+  if (activity === "liberte") {
+    document.title = "Réserver un espace pour la liberté";
+    document.getElementById("activity-title").textContent = "Planning de liberté";
+    document.getElementById("activity-longe-intro").hidden = true;
+    document.getElementById("activity-liberte-intro").hidden = false;
+  }
+  const date = document.getElementById("activity-date");
+  const space = document.getElementById("activity-space");
+  const horse = document.getElementById("activity-horse");
+  const filters = document.getElementById("activity-filters");
+  const list = document.getElementById("activity-slots");
+  const status = document.getElementById("activity-status");
+  let generation = 0;
+  let saving = false;
+  let choices = [];
+  const requestedSpace = params.get("space");
+
+  function setDates(selected) {
+    const dates = choices.find(entry => entry.space === space.value)?.dates || [];
+    date.replaceChildren(...dates.map(value => new Option(dateOption.format(new Date(value + "T12:00:00Z")), value)));
+    if (dates.includes(selected)) date.value = selected;
+  }
+
+  async function loadCalendar(message = "") {
+    if (saving) return;
+    const version = ++generation;
+    status.textContent = message || "Chargement des créneaux…";
+    list.replaceChildren();
+    try {
+      const data = await api("/calendar?activity=" + activity);
+      if (version !== generation) return;
+      const selectedSpace = space.value || requestedSpace;
+      const selectedDate = date.value;
+      choices = data.spaces;
+      space.replaceChildren(...choices.map(entry => new Option(spaces[entry.space], entry.space)));
+      if (choices.some(entry => entry.space === selectedSpace)) space.value = selectedSpace;
+      setDates(selectedDate);
+      filters.hidden = !choices.length;
+      space.disabled = choices.length === 1;
+      await refresh(message);
+    } catch (error) {
+      if (version !== generation) return;
+      status.textContent = error.message;
+    }
+  }
+
+  function setButtons() {
+    list.querySelectorAll("button").forEach(button => {button.disabled = saving || !horse.value;});
+  }
+
+  async function book(slot) {
+    if (saving || !horse.value) return;
+    saving = true;
+    filters.disabled = true;
+    setButtons();
+    try {
+      await api("/reservations", {method: "POST", body: JSON.stringify({
+        activity, space: space.value, date: date.value, start: slot.start, finish: slot.finish, horseId: Number(horse.value)
+      })});
+      location.assign(reservationsPage + "&confirmation=" + activity + "#mes-activites");
+    } catch (error) {
+      saving = false;
+      filters.disabled = false;
+      await loadCalendar(error.message);
+    }
+  }
+
+  async function refresh(message = "") {
+    if (saving) return;
+    const version = ++generation;
+    const selected = horse.value;
+    status.textContent = message || "Chargement des créneaux…";
+    list.replaceChildren();
+    if (!date.value) {
+      status.textContent = message || "Aucun créneau à réserver pour le moment.";
+      return;
+    }
+    try {
+      const params = new URLSearchParams({activity, space: space.value, date: date.value});
+      const data = await api("?" + params);
+      if (version !== generation) return;
+      const bookableHorses = data.horses.filter(row => !row.alreadyBooked);
+      horse.replaceChildren(new Option("Choisir un cheval", ""), ...data.horses.map(row => {
+        const option = new Option(row.alreadyBooked ? row.name + " · déjà réservé" : row.name, row.id);
+        option.disabled = Boolean(row.alreadyBooked);
+        return option;
+      }));
+      if (bookableHorses.some(row => String(row.id) === selected)) horse.value = selected;
+      else if (bookableHorses.length === 1) horse.value = String(bookableHorses[0].id);
+      const slots = data.slots.filter(slot => ["available", "full"].includes(slot.state));
+      status.textContent = message || (!slots.length ? "Aucun créneau ce jour pour cet espace." :
+        !data.horses.length ? "Aucun cheval actif n’est associé à votre compte." :
+        !bookableHorses.length ? "Vos chevaux ont déjà une réservation pour ce jour." : "");
+      for (const slot of slots) {
+        const labels = {full: "Complet", available: `${slot.remaining} place${slot.remaining > 1 ? "s" : ""} disponible${slot.remaining > 1 ? "s" : ""}`};
+        const mine = slot.requested ? `${slot.requested > 1 ? slot.requested + " de vos réservations" : "Votre réservation"} · ` : "";
+        const row = slotRow(`${slot.start}–${slot.finish}`, mine + labels[slot.state]);
+        if (slot.state === "available") {
+          const button = element("button", "Réserver");
+          button.type = "button";
+          button.setAttribute("aria-label", `Réserver de ${slot.start} à ${slot.finish}`);
+          button.onclick = () => book(slot);
+          row.append(button);
+        }
+        list.append(row);
+      }
+      setButtons();
+    } catch (error) {
+      if (version === generation) status.textContent = error.message;
+    }
+  }
+
+  date.onchange = () => refresh();
+  space.onchange = () => {setDates(date.value); refresh();};
+  horse.onchange = setButtons;
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      saving = false;
+      filters.disabled = false;
+      loadCalendar();
+    }
+  });
+  document.addEventListener("visibilitychange", () => {if (!document.hidden) loadCalendar();});
+  loadCalendar();
+}
+
+function mountReservations(section) {
+  const list = document.getElementById("activity-bookings-list");
+  const status = document.getElementById("activity-booking-status");
+
+  async function load(message = "") {
+    try {
+      const {reservations} = await api("/reservations");
+      section.hidden = !reservations.length && !message;
+      status.textContent = message;
+      list.replaceChildren();
+      for (const booking of reservations) {
+        const date = formatDate.format(new Date(booking.date + "T12:00:00Z"));
+        const row = slotRow(`${spaces[booking.space]} · ${booking.horse}`, `${activities[booking.activity] || "Longe"} · ${date} · ${booking.start}–${booking.finish}`);
+        if (booking.backstage) row.firstElementChild.append(element("small", "Réservé par l’écurie"));
+        if (booking.canCancel) {
+          const button = element("button", "Annuler");
+          button.type = "button";
+          button.setAttribute("aria-label", `Annuler la réservation de ${booking.horse} le ${date} à ${booking.start}`);
+          button.onclick = async () => {
+            if (!confirm("Annuler cette réservation d’espace ?")) return;
+            button.disabled = true;
+            try {
+              await api("/reservations/" + booking.id, {method: "DELETE"});
+              await load("Réservation annulée.");
+            } catch (error) {
+              await load(error.message);
+            }
+          };
+          row.append(button);
+        }
+        list.append(row);
+      }
+    } catch (error) {
+      section.hidden = false;
+      status.textContent = error.message;
+      list.replaceChildren();
+    }
+  }
+
+  const url = new URL(location.href);
+  const confirmed = url.searchParams.get("confirmation") ||
+    (url.searchParams.get("longe") === "confirmee" ? "longe" : "");
+  if (Object.hasOwn(activities, confirmed)) {
+    url.searchParams.delete("confirmation");
+    url.searchParams.delete("longe");
+    history.replaceState(history.state, "", url);
+  }
+  load(Object.hasOwn(activities, confirmed) ? `Réservation de ${activities[confirmed].toLowerCase()} confirmée.` : "").then(() => {
+    if (location.hash === "#mes-activites" && !section.hidden) section.scrollIntoView({block: "start"});
+  });
+}
+
+const workLinks = [...document.querySelectorAll("[data-booking-activity]")];
+if (workLinks.length) {
+  const availableByActivity = new Map();
+  const scope = document.querySelector("[data-booking-space]");
+  let requestVersion = 0;
+
+  function renderWorkLinks() {
+    const space = scope?.dataset.bookingSpace;
+    for (const link of workLinks) {
+      const available = availableByActivity.get(link.dataset.bookingActivity) || [];
+      link.hidden = scope ? !available.includes(space) : !available.length;
+      if (scope && !link.hidden) {
+        const url = new URL(link.href);
+        url.searchParams.set("space", space);
+        link.href = url.href;
+      }
+    }
+  }
+
+  async function updateWorkLinks() {
+    const version = ++requestVersion;
+    await Promise.all([...new Set(workLinks.map(link => link.dataset.bookingActivity))].map(async activity => {
+      let spaces = [];
+      try {
+        ({spaces} = await api("/calendar?activity=" + activity));
+      } catch {}
+      if (version === requestVersion) availableByActivity.set(activity, spaces.map(row => row.space));
+    }));
+    if (version === requestVersion) renderWorkLinks();
+  }
+  if (scope) new MutationObserver(renderWorkLinks).observe(scope, {attributeFilter: ["data-booking-space"]});
+  window.addEventListener("pageshow", event => {if (event.persisted) updateWorkLinks();});
+  document.addEventListener("visibilitychange", () => {if (!document.hidden) updateWorkLinks();});
+  window.addEventListener("pwa-data-changed", event => {if (event.detail?.type === "statuses") updateWorkLinks();});
+  updateWorkLinks();
+}
+if (document.getElementById("activity-planner")) mountPlanner();
+const reservations = document.getElementById("mes-activites");
+if (reservations) mountReservations(reservations);

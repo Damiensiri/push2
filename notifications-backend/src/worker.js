@@ -1,3 +1,4 @@
+import {handleActivityBookings, loadPlanningActivityBookings, slotsForDate} from "./activity-bookings.js";
 import {isWorkReservationSpace,reservationWeekStart,validateWorkReservations,loadWorkReservationWeek,saveWorkReservationWeek,loadPublicWorkReservations,applyActiveWorkReservation} from "./work-reservations.js";
 import {handleHorseHealth,processHorseReminders,resolveHealthMail} from './horse-health.js';
 import {validateBookingHorses,bookingHorseInsert,bookingHorseOptions,bookingHorsesJson,paddockLabelSql} from './paddock-horses.js';
@@ -32,6 +33,12 @@ export default{
     const diagnostics=createRequestDiagnostics(request,url);
     if(diagnostics.enabled)env={...env,DB:instrumentD1(env.DB,diagnostics)};
     try{
+      if(env.ENVIRONMENT==="production"){
+        const activityResponse=await handleActivityBookings(request,url,env,{
+          json,cors,readJson,isAdmin,authenticatedUser,parisNow,addIsoDays,allowsSlot:loadActivitySlotRules,calendarRules:loadActivityCalendarRules
+        });
+        if(activityResponse)return activityResponse;
+      }
       if(url.pathname==='/api/horse-mail/resolve'&&request.method==='POST'){
         const input=await readJson(request),row=await resolveHealthMail(env,Number(input?.id),input?.token);
         if(!row)return json({error:'Rappel non disponible'},404,cors);
@@ -56,7 +63,8 @@ export default{
       }
 
       if(request.method==="GET"&&url.pathname==="/api/statuses"){
-        const statuses=await loadPublicStatuses(env,undefined,validIsoDate(url.searchParams.get("date")));
+        const includeActivityAccess=env.ENVIRONMENT==="production"&&url.searchParams.get("activityAccess")==="1";
+        const statuses=await loadPublicStatuses(env,undefined,validIsoDate(url.searchParams.get("date")),includeActivityAccess);
         return json(statuses,200,{...cors,"cache-control":"public, max-age=5"});
       }
 
@@ -731,7 +739,8 @@ export default{
           if(!week)return json({error:"Semaine invalide"},400,cors);
           const horseIds=validHorseIds(url.searchParams.get("horse_ids"));
           if(horseIds===undefined)return json({error:"Filtre chevaux invalide"},400,cors);
-          return json(await loadPlanning(env,week,true,horseIds),200,cors);
+          const includeActivityBookings=env.ENVIRONMENT==="production"&&url.searchParams.get("activityBookings")==="1";
+          return json(await loadPlanning(env,week,true,horseIds,includeActivityBookings),200,cors);
         }
 
         if(request.method==="POST"&&url.pathname==="/api/admin/planning/horses"){
@@ -2141,19 +2150,23 @@ function compatibleAlert(row){
 
 const DAY_NAMES=["","lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"];
 
-async function loadPublicStatuses(env,date=new Date(),dateOverride=""){
+async function loadPublicStatuses(env,date=new Date(),dateOverride="",includeActivityAccess=false){
   const paris=parisClock(date);
   const today=parisDateTime(date).date;
   const effectiveDate=dateOverride||today;
   const effectiveDay=dayNumberFromIsoDate(effectiveDate)||paris.day;
   const tomorrow=addIsoDays(effectiveDate,1);
-  const [spacesResult,schedulesResult,activityOptions,alert,workReservations]=await Promise.all([
+  const [spacesResult,schedulesResult,activityOptions,alert,workReservations,bookingSettings]=await Promise.all([
     env.DB.prepare("SELECT * FROM spaces ORDER BY position").all(),
     loadEffectiveSpaceSchedulesByDateRange(env,[effectiveDate,tomorrow]),
     loadEffectiveActivityOptions(env,effectiveDate),
     env.DB.prepare("SELECT message,urgent FROM home_alert WHERE id=1").first(),
-    loadPublicWorkReservations(env.DB,effectiveDate)
+    loadPublicWorkReservations(env.DB,effectiveDate),
+    includeActivityAccess ? env.DB.prepare("SELECT activity,space,settings_json FROM activity_booking_settings").all() : null
   ]);
+  const settingsByActivity=new Map((bookingSettings?.results||[]).map(row=>[
+    row.space+":"+row.activity,JSON.parse(row.settings_json)
+  ]));
   const scheduleMap=new Map((schedulesResult[effectiveDate]||[]).map(row=>[`${row.space_slug}:${row.day}`,row]));
   const tomorrowMap=new Map((schedulesResult[tomorrow]||[]).map(row=>[`${row.space_slug}:${row.day}`,row]));
   const rows=[];
@@ -2163,13 +2176,77 @@ async function loadPublicStatuses(env,date=new Date(),dateOverride=""){
     const activity=activityOptions[space.slug]||null;
     const row=publicSpace(schedule?{...space,...spaceProgramFields(schedule,space)}:space,schedule,paris.minutes,nextOpening,activity);
     if(workReservations[space.slug]?.length)row.reservationDays=workReservations[space.slug];
-    rows.push(effectiveDate===today?applyActiveWorkReservation(row,row.reservationDays,today,paris.minutes):row);
+    const current=effectiveDate===today?applyActiveWorkReservation(row,row.reservationDays,today,paris.minutes):row;
+    if(includeActivityAccess&&isWorkReservationSpace(space.slug)){
+      const reservedTimes=row.reservationDays?.find(day=>day.date===effectiveDate)?.slots||[];
+      current.activityAccess=Object.fromEntries(["liberte","longe"].map(key=>{
+        const settings=settingsByActivity.get(space.slug+":"+key);
+        const permitted=activitySlotRule(space,schedule,key,activity?.[key],reservedTimes);
+        const hasSlots=settings&&slotsForDate(settings,effectiveDate).some(permitted);
+        const unavailable=["ferme","hors-service","reserve"].includes(current.statut_auto);
+        const mode=unavailable?"non":hasSlots?"reservation":current[key]==="oui"?"libre":"non";
+        return [key,mode];
+      }));
+    }
+    rows.push(current);
   }
   rows.push({
     espace:"accueil",statut_manuel:"",statut_auto:"ferme",liberte:"",longe:"",info:"",
     alerte:alert?.message||"",horaire_special:"",horaire_affiche:"",urgent:alert?.urgent||"non"
   });
   return rows;
+}
+
+async function loadActivitySlotRules(env,slug,activity,date){
+  const [base,schedules,activities,week]=await Promise.all([
+    env.DB.prepare("SELECT * FROM spaces WHERE slug=?").bind(slug).first(),
+    loadEffectiveSpaceSchedulesUncached(env,date),
+    loadEffectiveActivityOptions(env,date),
+    env.DB.prepare("SELECT published_json FROM work_reservation_weeks WHERE week_start=?").bind(reservationWeekStart(date)).first()
+  ]);
+  const schedule=schedules.find(row=>row.space_slug===slug&&Number(row.day)===dayNumberFromIsoDate(date));
+  const reservations=JSON.parse(week?.published_json||"[]").filter(row=>row.space===slug&&row.date===date);
+  return activitySlotRule(base,schedule,activity,activities[slug]?.[activity],reservations);
+}
+
+async function loadActivityCalendarRules(env,activity,dates){
+  const [spaces,schedules,programs,weeks]=await Promise.all([
+    env.DB.prepare("SELECT * FROM spaces WHERE slug IN ('carriere','manege')").all(),
+    loadEffectiveSpaceSchedulesByDateRange(env,dates),
+    loadActivityPrograms(env),
+    env.DB.prepare("SELECT published_json FROM work_reservation_weeks WHERE week_start BETWEEN ? AND ?")
+      .bind(reservationWeekStart(dates[0]),reservationWeekStart(dates.at(-1))).all()
+  ]);
+  const workReservations=new Map();
+  for(const week of weeks.results){
+    for(const row of JSON.parse(week.published_json||"[]")){
+      const key=row.space+":"+row.date;
+      if(!workReservations.has(key))workReservations.set(key,[]);
+      workReservations.get(key).push(row);
+    }
+  }
+  const baseBySlug=new Map(spaces.results.map(space=>[space.slug,space]));
+  return (slug,date)=>{
+    const day=dayNumberFromIsoDate(date);
+    const schedule=schedules[date]?.find(row=>row.space_slug===slug&&Number(row.day)===day);
+    const program=programs.find(row=>row.enabled==="oui"&&row.startsOn<=date&&(!row.endsOn||row.endsOn>=date));
+    const automatic=program?.entries.find(row=>row.spaceSlug===slug&&row.day===day&&row.activity===activity);
+    return activitySlotRule(baseBySlug.get(slug),schedule,activity,automatic,workReservations.get(slug+":"+date)||[]);
+  };
+}
+
+function activitySlotRule(base,schedule,activity,automatic,reservations){
+  if(!base||!isOpenSchedule(schedule))return ()=>false;
+  const space={...base,...spaceProgramFields(schedule,base)};
+  return ({start,finish})=>{
+    if(reservations.some(row=>row.start<finish&&row.finish>start))return false;
+    for(let time=timeToMinutes(start);time<timeToMinutes(finish);time++){
+      if(calculateStatus(space.manual_status,schedule,time)!=="ouvert")return false;
+      const enabled=space[activity]==="auto"?effectiveActivityValue(automatic,time):space[activity];
+      if(enabled!=="oui")return false;
+    }
+    return true;
+  };
 }
 
 function publicSpace(space,schedule,minutes,nextOpening=null,activity=null){
@@ -3443,9 +3520,9 @@ function publicPlanningTask(row){
     source:row.source||"backstage",completedAt:row.completed_at||null,completedBy:row.completed_by||null};
 }
 
-async function loadPlanning(env,week,includeRequests=false,horseIds=null){
+async function loadPlanning(env,week,includeRequests=false,horseIds=null,includeActivityBookings=false){
   const taskFilter=horseIds?.length?` AND t.horse_id IN (${horseIds.map(()=>'?').join(',')})`:'';
-  const [horseResult,taskResult,reservationResult,hoursResult,requestResult,employeeResult]=await Promise.all([
+  const [horseResult,taskResult,reservationResult,hoursResult,requestResult,employeeResult,activityBookings]=await Promise.all([
     env.DB.prepare(`SELECT h.id,h.name,wh.position FROM planning_week_horses wh JOIN planning_horses h ON h.id=wh.horse_id
       WHERE wh.week_start=? AND h.status='active' ORDER BY wh.position,h.name`).bind(week).all(),
     env.DB.prepare(`SELECT 'task' AS event_kind,json_object('id',t.id,'week_start',t.week_start,'horse_id',t.horse_id,'day_index',t.day_index,'type',t.type,'description',t.description,'paddock',t.paddock,'starts_at',t.starts_at,'ends_at',t.ends_at,'request_id',t.request_id,'position',t.position,'completed_at',t.completed_at,'completed_by',t.completed_by,'employee_id',t.employee_id,'source',t.source,'pwa_visible',t.pwa_visible,'created_by_user_id',t.created_by_user_id,
@@ -3474,7 +3551,8 @@ async function loadPlanning(env,week,includeRequests=false,horseIds=null){
     env.DB.prepare(`SELECT e.id,e.name,e.color,s.work_date
       FROM staff_employees e JOIN staff_shifts s ON s.employee_id=e.id
       WHERE e.active=1 AND s.status='work' AND s.work_date>=? AND s.work_date<=date(?, '+6 days')
-      ORDER BY e.position,e.name,s.work_date`).bind(week,week).all()
+      ORDER BY e.position,e.name,s.work_date`).bind(week,week).all(),
+    includeActivityBookings ? loadPlanningActivityBookings(env.DB,week,horseIds,parisNow()) : []
   ]);
   const paddockHours={};for(const row of hoursResult.results)paddockHours[row.paddock]=JSON.parse(row.schedule_json);
   const availableHorses=horseResult.results.map(row=>({id:Number(row.id),name:row.name,position:Number(row.position)}));
@@ -3482,7 +3560,7 @@ async function loadPlanning(env,week,includeRequests=false,horseIds=null){
   return{...(includeRequests?{requests:requestResult.results.map(publicPaddockRequest)}:{}),weekStart:week,
     availableHorses,horses:selected?availableHorses.filter(horse=>selected.has(horse.id)):availableHorses,
     tasks:taskResult.results.filter(row=>row.event_kind==='task').map(row=>publicPlanningTask(JSON.parse(row.payload))).sort((a,b)=>a.dayIndex-b.dayIndex||a.position-b.position||a.id-b.id),
-    events:taskResult.results.map(row=>{const data=JSON.parse(row.payload);return row.event_kind==='paddock_booking'?data:{...planningEvent(data,null),canEdit:includeRequests};}),paddockReservations:reservationResult.results.map(row=>({id:String(row.id),
+    events:[...taskResult.results.map(row=>{const data=JSON.parse(row.payload);return row.event_kind==='paddock_booking'?data:{...planningEvent(data,null),canEdit:includeRequests};}),...activityBookings],paddockReservations:reservationResult.results.map(row=>({id:String(row.id),
       name:row.name,paddock:row.paddock,date:row.date,time:row.time,duration:Number(row.duration)})),paddockHours,
     paddockRequests:requestResult.results.map(row=>({id:String(row.id),date:row.date,name:row.name})),
     employees:[...employeeResult.results.reduce((map,row)=>{
@@ -4226,4 +4304,4 @@ export{
   ,sendUserPush,sendPaddockReservationCancellationPush
 };
 
-export { instrumentD1, createRequestDiagnostics, loadPlanning, buildEffectivePaddockHoursForDate };
+export { instrumentD1, createRequestDiagnostics, loadPlanning, buildEffectivePaddockHoursForDate, loadPublicStatuses };

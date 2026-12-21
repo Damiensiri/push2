@@ -278,9 +278,6 @@
   #page.has-periods .card-title{font-size:18px}
 
   .card-middle{
-    display:grid;
-    grid-template-columns:auto auto auto auto;
-    justify-content:start;
     align-items:center;
     gap:6px 9px;
     width:100%;
@@ -329,3 +326,18 @@
     animation:none !important;
   }
 }
+
+.work-longe-link{
+  display:grid;
+  grid-template-columns:24px minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px;
+  min-height:54px;
+  padding-block:12px;
+  color:var(--text-strong);
+  font-weight:700;
+  text-decoration:none;
+}
+.work-longe-link img{width:24px;height:24px}
+
+.work-longe-link[hidden]{display:none}

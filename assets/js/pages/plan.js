@@ -1,4 +1,4 @@
-const SHEET_URL="https://ecurie-notifications-prod.damiensiri-pro.workers.dev/api/statuses";
+const SHEET_URL="https://ecurie-notifications-prod.damiensiri-pro.workers.dev/api/statuses?activityAccess=1";
 const FRESHNESS=60000;
 const CACHE_KEY="statuts";
 const CACHE_CONFIRMED_AT_KEY="statuts_confirmed_at";
@@ -37,6 +37,7 @@ const liberte=document.getElementById("liberte");
 const longe=document.getElementById("longe");
 const optionsRow=document.getElementById("optionsRow");
 const reserveBox=document.getElementById("reserveBox");
+const activityBookingLinks=document.getElementById("spaceActivityBookingLinks");
 const closePanel=document.getElementById("closePanel");
 const haloCircle=document.getElementById("haloCircle");
 const panelIconImg=document.getElementById("panelIconImg");
@@ -66,7 +67,7 @@ return transition.type==="closing"?`Fermeture${day} à ${time}`:`Ouverture${day}
 }
 
 function loadData(){
-fetch(SHEET_URL+"?t="+Date.now(),{cache:"no-store"})
+fetch(SHEET_URL+"&t="+Date.now(),{cache:"no-store"})
 .then(r=>{
 if(!r.ok) throw new Error("Réponse réseau invalide");
 return r.json();
@@ -215,27 +216,14 @@ haloCircle.style.strokeDashoffset="0";
 
 /* options */
 
-let show=false;
 const showActivities=espace==="carriere"||espace==="manege";
-liberte.innerHTML="";
-longe.innerHTML="";
-
-const activityLabel=value=>{
-if(status==="prevision"||reserved) return `<span style="color:rgba(255,255,255,.58);font-weight:800">—</span>`;
-return `<span style="color:${value==="oui"?"#33d17a":"#ff4d4d"};font-weight:800">${value.toUpperCase()}</span>`;
-};
-
-if(showActivities&&e.liberte){
-liberte.innerHTML=`Liberté : ${activityLabel(e.liberte)}`;
-show=true;
+optionsRow.style.display=showActivities?"block":"none";
+if(showActivities){
+  WorkReservationPreview.renderActivityStatus(liberte,e,"liberte");
+  WorkReservationPreview.renderActivityStatus(longe,e,"longe");
 }
-
-if(showActivities&&e.longe){
-longe.innerHTML=`Longe : ${activityLabel(e.longe)}`;
-show=true;
-}
-
-optionsRow.style.display=show?"block":"none";
+const scopedSpace=showActivities?espace:"";
+if(activityBookingLinks.dataset.bookingSpace!==scopedSpace)activityBookingLinks.dataset.bookingSpace=scopedSpace;
 
 /* réservation */
 

@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {Miniflare} from "miniflare";
+import worker, {addIsoDays,loadPublicStatuses,parisNow} from "../src/worker.js";
+import {reservationWeekStart} from "../src/work-reservations.js";
+import {loadPlanningActivityBookings,validateBookingSettings,slotsForDate} from "../src/activity-bookings.js";
+
+test("le planning crée seulement des créneaux complets et refuse les chevauchements", () => {
+  const settings = {revision:0, duration:30, capacity:1, periods:[
+    {day:1,start:"08:00",finish:"09:10"},{day:1,start:"10:00",finish:"10:30"}
+  ]};
+  assert.deepEqual(slotsForDate(validateBookingSettings(settings),"2026-12-21"),[
+    {start:"08:00",finish:"08:30"},{start:"08:30",finish:"09:00"},{start:"10:00",finish:"10:30"}
+  ]);
+  assert.deepEqual(slotsForDate(settings,"2026-12-22"),[]);
+  assert.ok(validateBookingSettings({...settings,periods:[...settings.periods,{day:1,start:"08:30",finish:"09:30"}]}).error);
+});
+
+test("une plage ponctuelle s’ajoute à la semaine et ne se répète pas", () => {
+  const settings = {revision:0, duration:30, capacity:1,
+    periods:[{day:1,start:"08:00",finish:"08:30"}],
+    datedPeriods:[{date:"2026-12-21",start:"09:00",finish:"10:00"}]};
+  const clean = validateBookingSettings(settings);
+  assert.deepEqual(slotsForDate(clean,"2026-12-21").map(row => row.start),["08:00","09:00","09:30"]);
+  assert.deepEqual(slotsForDate(clean,"2026-12-28").map(row => row.start),["08:00"]);
+  assert.ok(validateBookingSettings({...settings,datedPeriods:[{date:"2026-12-21",start:"08:00",finish:"09:00"}]}).error);
+  assert.ok(validateBookingSettings({...settings,datedPeriods:[{date:"2026-02-29",start:"09:00",finish:"10:00"}]}).error);
+});
+
+test("deux plages programmées laissent 14h30–15h00 sans créneau", () => {
+  for (const duration of [15,30]) {
+    const settings = {revision:0, duration, capacity:1, periods:[
+      {day:1,start:"14:00",finish:"14:30"}, {day:1,start:"15:00",finish:"16:00"}
+    ]};
+    const slots = slotsForDate(validateBookingSettings(settings),"2026-12-21");
+    assert.equal(slots.length,90/duration);
+    assert.ok(slots.every(slot => slot.finish <= "14:30" || slot.start >= "15:00"));
+  }
+});
+
+test("l’API de production empêche les doubles prises, contrôle le cheval et applique la disponibilité de l’espace", async t => {
+  const mf = new Miniflare({modules:true, script:'export default {fetch(){return new Response("ok")}}',
+    d1Databases:{DB:"activity-test"}, compatibilityDate:"2026-07-14"});
+  t.after(() => mf.dispose());
+  const DB = await mf.getD1Database("DB");
+  const schema = await readFile(new URL("../schema.sql",import.meta.url),"utf8");
+  const legacySchema = schema.replace(/(CREATE TABLE IF NOT EXISTS activity_bookings \([\s\S]*?user_id INTEGER) REFERENCES users/, "$1 NOT NULL REFERENCES users");
+  const statements = legacySchema.replace(/--[^\n]*/g,"").match(/\s*CREATE TRIGGER[\s\S]*?END;|[^;]+;/g) || [];
+  await DB.batch(statements.map(sql => DB.prepare(sql.trim())));
+  await DB.batch([
+    DB.prepare("CREATE TABLE planning_horses(id INTEGER PRIMARY KEY,name TEXT,status TEXT)"),
+    DB.prepare("CREATE TABLE horse_owners(horse_id INTEGER,user_id INTEGER)"),
+    DB.prepare("CREATE TABLE planning_week_horses(week_start TEXT,horse_id INTEGER)"),
+    DB.prepare("INSERT INTO planning_horses VALUES (1,'Alezan','active'),(2,'Pie','active'),(3,'Tornado','active')"),
+    DB.prepare("INSERT INTO horse_owners VALUES (1,1),(2,2)"),
+    DB.prepare(`INSERT INTO users(id,email,first_name,last_name,password_hash,password_salt,password_iterations,created_at,updated_at)
+      VALUES (1,'a@example.test','A','A','','',1,'',''),(2,'b@example.test','B','B','','',1,'','')`),
+    DB.prepare("INSERT INTO spaces(slug,label,position,longe,liberte,updated_at) VALUES('manege','Manège',1,'oui','oui','')")
+  ]);
+  await Promise.all(["a","b"].map(async (key,i) => {
+    const hash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(key))).toString("base64");
+    await DB.prepare("INSERT INTO user_sessions(user_id,token_hash,created_at,expires_at) VALUES(?,?,'','2099-01-01')").bind(i+1,hash).run();
+  }));
+  await DB.prepare(`INSERT INTO activity_bookings(id,activity,space,date,start,finish,user_id,horse_id,created_at)
+    VALUES(42,'longe','manege','2000-01-01','08:00','08:30',1,1,'')`).run();
+  const migration = await readFile(new URL("../migrations/0037_staff_activity_bookings.sql",import.meta.url),"utf8");
+  await DB.batch(migration.split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>DB.prepare(sql)));
+  assert.equal((await DB.prepare("SELECT user_id FROM activity_bookings WHERE id=42").first()).user_id,1);
+  const date = addIsoDays(parisNow().date,1);
+  const day = new Date(date+"T12:00:00Z").getUTCDay() || 7;
+  await DB.prepare("INSERT INTO space_schedules(space_slug,day,opens_at,closes_at) VALUES ('manege',?,'08:00','20:00')").bind(day).run();
+  const env = {DB,ENVIRONMENT:"production",ADMIN_TOKEN:"admin-fixture"};
+  const root = "/api/activity-bookings";
+  const config = "/api/admin/activity-bookings?space=manege";
+  const call = (path, key, method = "GET", data, bindings = env) => worker.fetch(new Request("https://fixture.invalid"+path,{
+    method, headers: {authorization:"Bearer "+key, "content-type":"application/json"}, ...(data ? {body:JSON.stringify(data)} : {})
+  }),bindings,{waitUntil(){}});
+  const settings = {revision:0, duration:30, capacity:1, periods:[{day,start:"08:00",finish:"10:00"}]};
+  const item = {activity:"longe",space:"manege",date,start:"08:00",finish:"08:30",horseId:1};
+
+  assert.equal((await call(config,"a","PUT",settings)).status,401);
+  assert.equal((await call(config,"admin-fixture","PUT",settings)).status,200);
+  assert.equal((await call(config,"admin-fixture","PUT",settings)).status,409);
+  assert.equal((await call(root+"?space=manege&date="+date,"a","GET",undefined,{...env,ENVIRONMENT:"beta"})).status,404);
+  assert.equal((await call(root+"/reservations","b","POST",item)).status,409);
+  const dayAfter = addIsoDays(date,1);
+  assert.equal((await call(root+"?space=manege&date="+dayAfter,"a")).status,400);
+  assert.equal((await call(root+"/reservations","a","POST",{...item,date:dayAfter})).status,400);
+  const statusTime = new Date(date+"T10:00:00Z");
+  const access = async () => (await loadPublicStatuses(env,statusTime,date,true)).find(row=>row.espace==="manege").activityAccess;
+  assert.deepEqual(await access(),{longe:"reservation",liberte:"libre"});
+  const allowedDates = (await (await call(root+"/calendar","a")).json()).spaces[0].dates;
+  assert.deepEqual(allowedDates,[date]);
+
+  const attempts = await Promise.all([
+    call(root+"/reservations","a","POST",item),
+    call(root+"/reservations","b","POST",{...item,horseId:2})
+  ]);
+  assert.deepEqual(attempts.map(row => row.status).sort(),[201,409]);
+  const winner = attempts[0].status === 201 ? "a" : "b";
+  const loser = winner === "a" ? "b" : "a";
+  const {id} = await attempts.find(row => row.status === 201).json();
+  const query = root+"?space=manege&date="+date;
+  let dayData = await (await call(query,winner)).json();
+  assert.equal(dayData.slots[0].state,"full");
+  assert.equal(dayData.slots[0].requested,1);
+  assert.equal(dayData.horses[0].alreadyBooked,true);
+  assert.deepEqual(await access(),{longe:"reservation",liberte:"libre"});
+  const secondForSameHorse = await call(root+"/reservations",winner,"POST",{
+    ...item, horseId:winner==="a"?1:2, start:"09:00", finish:"09:30"
+  });
+  assert.equal(secondForSameHorse.status,409);
+  assert.match((await secondForSameHorse.json()).error,/déjà une réservation/);
+  assert.equal((await call(root+"/reservations/"+id,loser,"DELETE")).status,404);
+  assert.equal((await call(root+"/reservations/"+id,winner,"DELETE")).status,200);
+  assert.equal((await (await call(query,winner)).json()).slots[0].state,"available");
+  const perHorse = await Promise.all([
+    call(root+"/reservations","a","POST",{...item,start:"09:00",finish:"09:30"}),
+    call(root+"/reservations","a","POST",{...item,start:"09:30",finish:"10:00"})
+  ]);
+  assert.deepEqual(perHorse.map(response=>response.status).sort(),[201,409]);
+  const {id:secondRound} = await perHorse.find(response=>response.status===201).json();
+  assert.equal((await call(root+"/reservations/"+secondRound,"a","DELETE")).status,200);
+
+  await DB.prepare("UPDATE spaces SET longe='non' WHERE slug='manege'").run();
+  assert.ok((await (await call(query,winner)).json()).slots.every(row => row.state === "unavailable"));
+  assert.deepEqual(await access(),{longe:"non",liberte:"libre"});
+  await DB.prepare("UPDATE spaces SET longe='oui' WHERE slug='manege'").run();
+  await DB.prepare("INSERT INTO work_reservation_weeks(week_start,published_json) VALUES(?,?)")
+    .bind(reservationWeekStart(date),JSON.stringify([{space:"manege",date,start:"08:20",finish:"08:40"}])).run();
+  await DB.prepare(`INSERT INTO hour_exceptions(date,scope,target_slug,manual_status,opens_at,closes_at,created_at,updated_at)
+    VALUES(?,'work','manege','ferme','09:10','09:30','','')`).bind(date).run();
+  dayData = await (await call(query,winner)).json();
+  assert.deepEqual(dayData.slots.map(row => row.state),["unavailable","unavailable","unavailable","available"]);
+  assert.equal((await call(root+"/reservations","a","POST",item)).status,409);
+  await DB.prepare(`INSERT INTO hour_exceptions(date,scope,target_slug,manual_status,opens_at,closes_at,created_at,updated_at)
+    VALUES(?,'work','manege','ferme','14:00','17:00','','')
+    ON CONFLICT(date,scope,target_slug) DO UPDATE SET opens_at='14:00',closes_at='17:00'`).bind(date).run();
+  const afternoon = {day,start:"13:30",finish:"17:30"};
+  assert.equal((await call(config,"admin-fixture","PUT",{...settings,revision:1,periods:[afternoon]})).status,200);
+  dayData = await (await call(query,winner)).json();
+  assert.equal(dayData.slots[0].state,"available");
+  assert.ok(dayData.slots.slice(1,-1).every(row => row.state === "unavailable"));
+  assert.equal(dayData.slots.at(-1).state,"available");
+  const calendar = root+"/calendar";
+  assert.ok((await (await call(calendar,winner)).json()).spaces[0].dates.includes(date));
+  assert.equal((await call(config,"admin-fixture","PUT",{...settings,revision:2,periods:[]})).status,200);
+  assert.deepEqual((await (await call(query,winner)).json()).slots,[]);
+  const remaining = (await (await call(calendar,winner)).json()).spaces;
+  assert.ok(!remaining.some(entry=>entry.space==="carriere"));
+  assert.ok(!remaining.some(entry=>entry.dates.includes(date)));
+  const datedOnly = {...settings,revision:3,periods:[],datedPeriods:[{date,start:"17:00",finish:"18:00"}]};
+  const updated = await call(config,"admin-fixture","PUT",datedOnly);
+  assert.equal(updated.status,200);
+  assert.deepEqual((await updated.json()).settings.datedPeriods,datedOnly.datedPeriods);
+  assert.deepEqual((await (await call(calendar,winner)).json()).spaces,[{space:"manege",dates:[date]}]);
+  assert.deepEqual((await (await call(query,winner)).json()).slots.map(row=>row.start),["17:00","17:30"]);
+  const {datedPeriods, ...legacyBody} = datedOnly;
+  const legacySave = await call(config,"admin-fixture","PUT",{...legacyBody,revision:4});
+  assert.equal(legacySave.status,200);
+  assert.deepEqual((await legacySave.json()).settings.datedPeriods,datedPeriods);
+
+  await DB.prepare("UPDATE spaces SET liberte='oui' WHERE slug='manege'").run();
+  const libertyConfig = config + "&activity=liberte";
+  const libertyDefault = await (await call(libertyConfig,"admin-fixture")).json();
+  assert.equal(libertyDefault.settings.duration,15);
+  assert.equal(libertyDefault.settings.capacity,1);
+  assert.equal((await call(libertyConfig,"admin-fixture","PUT",{
+    ...libertyDefault.settings,datedPeriods:[{date,start:"17:00",finish:"17:30"}]
+  })).status,200);
+
+  const libertyCalendar = calendar+"?activity=liberte";
+  const libertyQuery = query+"&activity=liberte";
+  assert.deepEqual((await (await call(libertyCalendar,"b")).json()).spaces,[{space:"manege",dates:[date]}]);
+  const libertySlots = (await (await call(libertyQuery,"b")).json()).slots;
+  assert.deepEqual(libertySlots.map(({start,finish})=>[start,finish]),[["17:00","17:15"],["17:15","17:30"]]);
+  const competingActivities = await Promise.all([
+    call(root+"/reservations","a","POST",{...item,start:"17:00",finish:"17:30"}),
+    call(root+"/reservations","b","POST",{...item,activity:"liberte",start:"17:15",finish:"17:30",horseId:2})
+  ]);
+  assert.deepEqual(competingActivities.map(row => row.status).sort(),[201,409]);
+  if(competingActivities[0].status===201){
+    assert.deepEqual((await (await call(libertyCalendar,"b")).json()).spaces,[]);
+  }else{
+    assert.deepEqual((await (await call(query,"a")).json()).slots.map(row=>row.state),["unavailable","available"]);
+    const stored = await (await call(root+"/reservations","b")).json();
+    assert.equal(stored.reservations[0].activity,"liberte");
+  }
+
+  const longePreview = await (await call(config+"&date="+date,"admin-fixture")).json();
+  const libertyPreview = await (await call(libertyConfig+"&date="+date,"admin-fixture")).json();
+  const longeWon = competingActivities[0].status === 201;
+  assert.equal(longePreview.slots[0].bookings,longeWon ? 1 : 0);
+  assert.equal(longePreview.slots[0].otherActivity,!longeWon);
+  assert.equal(libertyPreview.slots[1].bookings,longeWon ? 0 : 1);
+  assert.equal(libertyPreview.slots[1].otherActivity,longeWon);
+  if (!longeWon) {
+    const secondActivity = await call(root+"/reservations","b","POST",{
+      ...item, horseId:2, start:"17:30", finish:"18:00"
+    });
+    assert.equal(secondActivity.status,409);
+    assert.match((await secondActivity.json()).error,/déjà une réservation/);
+  }
+  await DB.prepare(`INSERT INTO activity_bookings(activity,space,date,start,finish,user_id,horse_id,created_at)
+    VALUES('longe','manege',?,'18:30','19:00',1,1,'')`).bind(dayAfter).run();
+  const existing = (await (await call(root+"/reservations","a")).json()).reservations;
+  assert.ok(existing.some(row=>row.date===dayAfter));
+
+  const staff = "/api/admin/activity-bookings/reservations";
+  const staffSlot = {space:"manege",date,start:"17:30",finish:"18:00"};
+  const noOwner = {...staffSlot,horseId:3};
+  assert.equal((await call(staff,"a","POST",noOwner)).status,401);
+  assert.equal((await call(staff,"admin-fixture","POST",{...noOwner,date:addIsoDays(parisNow().date,-1)})).status,400);
+  const laterDate = addIsoDays(date,14);
+  const {settings: staffSettings} = await (await call(config,"admin-fixture")).json();
+  assert.equal((await call(config,"admin-fixture","PUT",{
+    ...staffSettings,datedPeriods:[...staffSettings.datedPeriods,{date:laterDate,start:"17:30",finish:"18:00"}]
+  })).status,200);
+  const later = await (await call(staff+`?space=manege&date=${laterDate}&horseId=3`,"admin-fixture")).json();
+  assert.deepEqual(later.slots.map(({start,finish})=>[start,finish]),[["17:30","18:00"]]);
+  assert.equal((await call(root+"/reservations","a","POST",{...staffSlot,activity:"longe",horseId:1,date:laterDate})).status,400);
+  const futureBooking = await call(staff,"admin-fixture","POST",{...noOwner,date:laterDate});
+  assert.equal(futureBooking.status,201);
+  const weekLater = reservationWeekStart(laterDate);
+  await DB.prepare("INSERT INTO planning_week_horses VALUES (?,?)").bind(weekLater,3).run();
+  assert.ok((await loadPlanningActivityBookings(DB,weekLater,[3],parisNow())).some(row=>row.date===laterDate));
+  const available = await (await call(staff+`?space=manege&date=${date}&horseId=3`,"admin-fixture")).json();
+  assert.ok(available.slots.some(row=>row.start==="17:30"));
+  const staffCreated = await call(staff,"admin-fixture","POST",noOwner);
+  assert.equal(staffCreated.status,201);
+  const {id:staffId} = await staffCreated.json();
+  assert.equal((await DB.prepare("SELECT user_id FROM activity_bookings WHERE id=?").bind(staffId).first()).user_id,null);
+  assert.equal((await call(staff,"admin-fixture","POST",noOwner)).status,409);
+  const week = reservationWeekStart(date);
+  await DB.prepare("INSERT INTO planning_week_horses VALUES (?,?)").bind(week,3).run();
+  const events = await loadPlanningActivityBookings(DB,week,[3],parisNow());
+  assert.equal(events.length,1);
+  assert.equal(events[0].sourceId,staffId);
+  assert.equal(events[0].canCancel,true);
+  assert.equal((await call(staff+"/"+staffId,"admin-fixture","DELETE")).status,200);
+
+  const horseId = longeWon ? 2 : 1;
+  const owner = longeWon ? "b" : "a";
+  const stranger = longeWon ? "a" : "b";
+  const staffForOwner = await call(staff,"admin-fixture","POST",{...staffSlot,horseId});
+  assert.equal(staffForOwner.status,201);
+  const {id:ownerBooking} = await staffForOwner.json();
+  const owned = (await (await call(root+"/reservations",owner)).json()).reservations.find(row=>row.id===ownerBooking);
+  assert.equal(owned.backstage,true);
+  assert.equal(owned.canCancel,false);
+  assert.equal((await call(root+"/reservations/"+ownerBooking,owner,"DELETE")).status,404);
+  assert.ok(!(await (await call(root+"/reservations",stranger)).json()).reservations.some(row=>row.id===ownerBooking));
+  assert.equal((await call(staff+"/"+ownerBooking,"admin-fixture","DELETE")).status,200);
+});
