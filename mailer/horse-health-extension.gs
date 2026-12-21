@@ -1,9 +1,10 @@
-/** Added only to Mailer Beta. Existing mail flows are delegated unchanged. */
+/** Routage des e-mails sécurisés par le Worker de production. */
 function doPost(e) {
   var payload;
   try { payload = lirePayload_(e); } catch (error) { return reponseJson_({ok:false,definitelyNotSent:true,error:String(error.message)}); }
-  if (payload.type !== 'horse_health_reminder') return legacyDoPost_(e);
-  return healthReminderMail_(payload);
+  if (payload.type === 'activity_booking_cancelled') return activityCancellationMail_(payload);
+  if (payload.type === 'horse_health_reminder') return healthReminderMail_(payload);
+  return legacyDoPost_(e);
 }
 function healthReminderMail_(payload) {
   if (!Number.isInteger(payload.notificationId) || payload.notificationId < 1 || !/^[a-f0-9-]{36}$/.test(String(payload.token || ''))) return reponseJson_({ok:false,definitelyNotSent:true,error:'Rappel invalide'});
