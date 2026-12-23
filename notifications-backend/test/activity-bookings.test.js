@@ -77,13 +77,15 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
   t.after(() => mf.dispose());
   const DB = await mf.getD1Database("DB");
   const schema = await readFile(new URL("../schema.sql",import.meta.url),"utf8");
-  const legacySchema = schema.replace(/(CREATE TABLE IF NOT EXISTS activity_bookings \([\s\S]*?user_id INTEGER) REFERENCES users/, "$1 NOT NULL REFERENCES users");
+  const legacySchema = schema.replace(/(CREATE TABLE IF NOT EXISTS activity_bookings \([\s\S]*?user_id INTEGER) REFERENCES users/, "$1 NOT NULL REFERENCES users")
+    .replace(",\n  planning_task_id INTEGER REFERENCES planning_tasks(id) ON DELETE CASCADE","")
+    .replace("CREATE UNIQUE INDEX IF NOT EXISTS activity_booking_blocks_task ON activity_booking_blocks(planning_task_id);","");
   const statements = legacySchema.replace(/--[^\n]*/g,"").match(/\s*CREATE TRIGGER[\s\S]*?END;|[^;]+;/g) || [];
   await DB.batch(statements.map(sql => DB.prepare(sql.trim())));
   await DB.batch([
     DB.prepare("CREATE TABLE planning_horses(id INTEGER PRIMARY KEY,name TEXT,status TEXT)"),
     DB.prepare("CREATE TABLE horse_owners(horse_id INTEGER,user_id INTEGER)"),
-    DB.prepare("CREATE TABLE planning_week_horses(week_start TEXT,horse_id INTEGER)"),
+    DB.prepare("CREATE TABLE planning_week_horses(week_start TEXT,horse_id INTEGER,position INTEGER DEFAULT 0)"),
     DB.prepare("INSERT INTO planning_horses VALUES (1,'Alezan','active'),(2,'Pie','active'),(3,'Tornado','active')"),
     DB.prepare("INSERT INTO horse_owners VALUES (1,1),(2,2)"),
     DB.prepare(`INSERT INTO users(id,email,first_name,last_name,password_hash,password_salt,password_iterations,created_at,updated_at)
@@ -100,6 +102,11 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
   await DB.batch(migration.split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>DB.prepare(sql)));
   const confirmationMigration = await readFile(new URL("../migrations/0039_liberty_confirmation_mail.sql",import.meta.url),"utf8");
   await DB.batch(confirmationMigration.split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>DB.prepare(sql)));
+  for (const name of ["0015_stable_planning","0018_planning_task_employees","0024_horse_planning",
+    "0025_paddock_booking_horses","0028_planning_pwa_visibility","0040_activity_booking_employee","0041_planning_longe_slot"]) {
+    const sql = await readFile(new URL(`../migrations/${name}.sql`,import.meta.url),"utf8");
+    await DB.batch(sql.replace(/--[^\n]*/g,"").split(";").map(text=>text.trim()).filter(Boolean).map(text=>DB.prepare(text)));
+  }
   assert.equal((await DB.prepare("SELECT user_id FROM activity_bookings WHERE id=42").first()).user_id,1);
   const date = addIsoDays(parisNow().date,1);
   const day = new Date(date+"T12:00:00Z").getUTCDay() || 7;
@@ -107,6 +114,15 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
   const env = {DB,ENVIRONMENT:"production",ADMIN_TOKEN:"admin-fixture",MAILER_ENDPOINT:"https://mail.fixture.invalid",
     ADMIN_ONESIGNAL_APP_ID:"fixture-app",ADMIN_ONESIGNAL_REST_API_KEY:"fixture-key"};
   await DB.prepare("INSERT INTO admin_push_subscriptions(subscription_id,created_at,updated_at) VALUES('fixture-device','','')").run();
+  const planningBroadcasts = [];
+  env.REALTIME_HUB = {idFromName:()=>1,get:()=>({fetch:async (_url,request)=>{
+    planningBroadcasts.push(JSON.parse(request.body).type);
+    return new Response(null,{status:204});
+  }})};
+  const deviceHash = Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode("tablet-fixture"))).toString("base64");
+  await DB.prepare("INSERT INTO planning_kiosk_devices(label,token_hash,created_at,updated_at) VALUES('Tablette',?,'','')").bind(deviceHash).run();
+  await DB.prepare("INSERT INTO staff_employees(id,name,created_at,updated_at) VALUES(1,'Salarié présent','',''),(2,'Salarié absent','','')").run();
+  await DB.prepare("INSERT INTO staff_shifts(employee_id,work_date,status,created_at,updated_at) VALUES(1,?,'work','',''),(2,?,'rest','','')").bind(date,date).run();
   const waits = [];
   const pushEvents = [];
   const emails = [];
@@ -310,22 +326,107 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
   const futureBooking = await call(staff,"admin-fixture","POST",{...noOwner,date:laterDate});
   assert.equal(futureBooking.status,201);
   const weekLater = reservationWeekStart(laterDate);
-  await DB.prepare("INSERT INTO planning_week_horses VALUES (?,?)").bind(weekLater,3).run();
+  await DB.prepare("INSERT INTO planning_week_horses(week_start,horse_id) VALUES (?,?)").bind(weekLater,3).run();
   assert.ok((await loadPlanningActivityBookings(DB,weekLater,[3],parisNow())).some(row=>row.date===laterDate));
   const available = await (await call(staff+`?space=manege&date=${date}&horseId=3`,"admin-fixture")).json();
   assert.ok(available.slots.some(row=>row.start==="17:30"));
-  const staffCreated = await call(staff,"admin-fixture","POST",noOwner);
+  assert.equal((await call(staff,"admin-fixture","POST",{...noOwner,employeeId:2})).status,409);
+  const staffCreated = await call(staff,"admin-fixture","POST",{...noOwner,employeeId:1});
   assert.equal(staffCreated.status,201);
   const {id:staffId} = await staffCreated.json();
   assert.equal((await DB.prepare("SELECT user_id FROM activity_bookings WHERE id=?").bind(staffId).first()).user_id,null);
   assert.equal((await call(staff,"admin-fixture","POST",noOwner)).status,409);
   const week = reservationWeekStart(date);
-  await DB.prepare("INSERT INTO planning_week_horses VALUES (?,?)").bind(week,3).run();
+  await DB.prepare("INSERT INTO planning_week_horses(week_start,horse_id) VALUES (?,?)").bind(week,3).run();
   const events = await loadPlanningActivityBookings(DB,week,[3],parisNow());
   assert.equal(events.length,1);
   assert.equal(events[0].sourceId,staffId);
   assert.equal(events[0].canCancel,true);
+  assert.equal(events[0].canAssign,true);
+  assert.equal(events[0].employeeId,1);
+  const kioskPath = "/api/planning?activityBookings=1&week="+week;
+  const tabletEvents = async () => {
+    const response = await call(kioskPath,"tablet-fixture");
+    const data = await response.json();
+    assert.equal(response.status,200,JSON.stringify(data));
+    return data.events.filter(row=>row.source==="activity_booking");
+  };
+  assert.equal((await call(kioskPath,"a")).status,401);
+  assert.deepEqual((await tabletEvents()).map(row=>[row.sourceId,row.type,row.employeeName]),[[staffId,"longe","Salarié présent"]]);
+  assert.equal((await call(staff+"/"+staffId,"a","PATCH",{employeeId:null})).status,401);
+  assert.equal((await call(staff+"/"+staffId,"admin-fixture","PATCH",{employeeId:2})).status,409);
+  assert.equal((await call(staff+"/"+staffId,"admin-fixture","PATCH",{employeeId:null})).status,200);
+  assert.equal((await tabletEvents())[0].employeeId,null);
+  assert.equal((await call(staff+"/"+staffId,"admin-fixture","PATCH",{employeeId:1})).status,200);
+  assert.equal((await tabletEvents())[0].employeeId,1);
+  await Promise.all(waits);
+  assert.ok(planningBroadcasts.includes("planning"));
   assert.equal((await staffCancel(staffId)).status,200);
+  assert.deepEqual(await tabletEvents(),[]);
+  const tasksPath="/api/admin/planning/tasks";
+  const taskInput={weekStart:week,dayIndex:day-1,horseId:3,type:"longe",description:"Demande de longe",
+    longeSpace:"manege",startsAt:staffSlot.start,endsAt:staffSlot.finish,employeeId:1,pwaVisible:false};
+  const planningSlots=async taskId=>await (await call(
+    `/api/admin/planning/longe-slots?space=manege&week=${week}&dayIndex=${day-1}${taskId?"&taskId="+taskId:""}`,
+    "admin-fixture")).json();
+  assert.ok((await planningSlots()).slots.some(slot=>slot.start===staffSlot.start));
+  const autoSlots=await (await call(`/api/admin/planning/longe-slots?week=${week}&days=${day-1}`,"admin-fixture")).json();
+  assert.equal(autoSlots.required,true);
+  assert.ok(autoSlots.spaces.some(entry=>entry.space==="manege"&&entry.slots.some(slot=>slot.start===staffSlot.start)));
+  const manualTask={...taskInput,longeSpace:null};
+  assert.equal((await call(tasksPath,"admin-fixture","POST",manualTask)).status,409);
+  assert.equal((await call(tasksPath+"/batch","admin-fixture","POST",{...manualTask,dayIndexes:[day-1]})).status,409);
+
+  const results=await Promise.all([call(tasksPath,"admin-fixture","POST",taskInput),
+    call(tasksPath,"admin-fixture","POST",taskInput)]);
+  assert.deepEqual(results.map(result=>result.status).sort(),[201,409]);
+  const {task:plannedLonge}=await results.find(result=>result.status===201).json();
+  assert.equal(plannedLonge.longeSpace,"manege");
+  const taskBlock=await DB.prepare("SELECT id,planning_task_id FROM activity_booking_blocks WHERE planning_task_id=?").bind(plannedLonge.id).first();
+  assert.equal(taskBlock.planning_task_id,plannedLonge.id);
+  assert.equal(await DB.prepare("SELECT COUNT(*) AS n FROM planning_tasks WHERE type='longe'").first("n"),1);
+  assert.equal((await call("/api/admin/activity-bookings/blocks/"+taskBlock.id,"admin-fixture","DELETE")).status,404);
+  assert.ok(!(await planningSlots()).slots.some(slot=>slot.start===staffSlot.start));
+  const noFreeSlot=await (await call(`/api/admin/planning/longe-slots?week=${week}&days=${day-1}`,"admin-fixture")).json();
+  assert.equal(noFreeSlot.required,true);
+  assert.ok(noFreeSlot.spaces.every(entry=>entry.slots.length===0));
+  assert.equal((await call(tasksPath+"/"+plannedLonge.id,"admin-fixture","PATCH",{longeSpace:null})).status,409);
+  const outsideInput={...manualTask,startsAt:"19:00",endsAt:"19:30",longeOutsideSlot:true};
+  const outsideResponse=await call(tasksPath,"admin-fixture","POST",outsideInput);
+  assert.equal(outsideResponse.status,201);
+  const {task:outsideTask}=await outsideResponse.json();
+  assert.equal(outsideTask.startsAt,"19:00");
+  assert.equal(outsideTask.longeSpace,null);
+  assert.equal((await DB.prepare("SELECT COUNT(*) AS n FROM activity_booking_blocks WHERE planning_task_id=?").bind(outsideTask.id).first()).n,0);
+  assert.equal((await call(tasksPath+"/"+outsideTask.id,"admin-fixture","PATCH",{description:"Longe hors créneau",longeOutsideSlot:true})).status,200);
+  assert.equal((await call(tasksPath+"/"+outsideTask.id,"admin-fixture","DELETE")).status,200);
+  assert.equal((await call(tasksPath+"/batch","admin-fixture","POST",{...outsideInput,dayIndexes:[day-1]})).status,201);
+  const batchTask=await DB.prepare("SELECT id FROM planning_tasks WHERE type='longe' AND id<>?").bind(plannedLonge.id).first();
+  assert.equal((await call(tasksPath+"/"+batchTask.id,"admin-fixture","DELETE")).status,200);
+
+
+  assert.ok((await planningSlots(plannedLonge.id)).slots.some(slot=>slot.start===staffSlot.start));
+  const publicSlot=await call(root+`?space=manege&date=${date}`,"a");
+  assert.ok((await publicSlot.json()).slots.some(slot=>slot.start===staffSlot.start&&slot.blocked&&slot.remaining===0));
+  const tabletPlan=await (await call(kioskPath,"tablet-fixture")).json();
+  assert.deepEqual(tabletPlan.tasks.map(task=>[task.id,task.longeSpace,task.employeeName]),
+    [[plannedLonge.id,"manege","Salarié présent"]]);
+  assert.equal((await call(`/api/planning/tasks/${plannedLonge.id}/complete`,"tablet-fixture","POST")).status,200);
+  assert.equal((await call(tasksPath+"/"+plannedLonge.id,"admin-fixture","PATCH",{completed:false,description:"Corrigée"})).status,200);
+  assert.equal((await call(tasksPath+"/"+plannedLonge.id,"admin-fixture","PATCH",{startsAt:"18:05",endsAt:"18:35"})).status,409);
+  assert.equal((await call(tasksPath+"/"+plannedLonge.id,"admin-fixture","DELETE")).status,200);
+  assert.ok((await planningSlots()).slots.some(slot=>slot.start===staffSlot.start));
+
+  const manualWeek=reservationWeekStart(dayAfter),manualDay=(new Date(dayAfter+"T12:00:00Z").getUTCDay()+6)%7;
+  const noProgram=await (await call(`/api/admin/planning/longe-slots?week=${manualWeek}&days=${manualDay}`,"admin-fixture")).json();
+  assert.deepEqual(noProgram,{required:false,spaces:[]});
+  const freeTask=await call(tasksPath,"admin-fixture","POST",{
+    ...manualTask,weekStart:manualWeek,dayIndex:manualDay,employeeId:null
+  });
+  assert.equal(freeTask.status,201);
+  const {task:unblockedTask}=await freeTask.json();
+  assert.equal(unblockedTask.longeSpace,null);
+  assert.equal((await call(tasksPath+"/"+unblockedTask.id,"admin-fixture","DELETE")).status,200);
 
   const horseId = longeWon ? 2 : 1;
   const owner = longeWon ? "b" : "a";
