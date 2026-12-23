@@ -412,12 +412,16 @@ CREATE TABLE IF NOT EXISTS activity_bookings (
   user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
   horse_id INTEGER NOT NULL REFERENCES planning_horses(id) ON DELETE RESTRICT,
   created_at TEXT NOT NULL,
+  confirmation_mail_status TEXT,
+  confirmation_mail_token TEXT,
   UNIQUE(activity, space, date, start, horse_id)
 );
 
 CREATE INDEX IF NOT EXISTS activity_bookings_space_date ON activity_bookings(space, date, start, finish);
 CREATE INDEX IF NOT EXISTS activity_bookings_user_date ON activity_bookings(user_id, date, start);
 CREATE INDEX IF NOT EXISTS activity_bookings_horse_date ON activity_bookings(horse_id, date, start);
+
+CREATE INDEX IF NOT EXISTS activity_bookings_mail_queue ON activity_bookings(id) WHERE confirmation_mail_status='queued';
 
 CREATE TABLE IF NOT EXISTS activity_booking_blocks (
   id INTEGER PRIMARY KEY,

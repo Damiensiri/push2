@@ -1,3 +1,4 @@
+import {processLibertyConfirmations} from "../src/liberty-confirmation-mail.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
@@ -97,6 +98,8 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
     VALUES(42,'longe','manege','2000-01-01','08:00','08:30',1,1,'')`).run();
   const migration = await readFile(new URL("../migrations/0037_staff_activity_bookings.sql",import.meta.url),"utf8");
   await DB.batch(migration.split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>DB.prepare(sql)));
+  const confirmationMigration = await readFile(new URL("../migrations/0039_liberty_confirmation_mail.sql",import.meta.url),"utf8");
+  await DB.batch(confirmationMigration.split(";").map(sql=>sql.trim()).filter(Boolean).map(sql=>DB.prepare(sql)));
   assert.equal((await DB.prepare("SELECT user_id FROM activity_bookings WHERE id=42").first()).user_id,1);
   const date = addIsoDays(parisNow().date,1);
   const day = new Date(date+"T12:00:00Z").getUTCDay() || 7;
@@ -116,8 +119,8 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
     }
     if (target === env.MAILER_ENDPOINT) {
       const job = JSON.parse(options.body);
-      assert.equal(job.type,"activity_booking_cancelled");
-      const response = await call("/api/activity-mail/resolve","", "POST",{id:job.notificationId,token:job.token});
+      assert.ok(["activity_booking_cancelled","activity_booking_confirmation"].includes(job.type));
+      const response = await call("/api/activity-mail/resolve","", "POST",{id:job.notificationId,token:job.token,type:job.type});
       assert.equal(response.status,200);
       const data = await response.json();
       emails.push({job,data});
@@ -364,6 +367,17 @@ test("l’API de production empêche les doubles prises, contrôle le cheval et 
   const {id:libertyId} = await createdLiberty.json();
   const listed = await (await call(management+"?space=manege&activity=liberte","admin-fixture")).json();
   assert.deepEqual(listed.entries.map(row=>[row.id,row.kind,row.activity]),[[libertyId,"booking","liberte"]]);
+  await DB.prepare("INSERT INTO horse_owners VALUES (3,1)").run();
+  await DB.prepare("UPDATE users SET status='active' WHERE id=1").run();
+  await Promise.all([processLibertyConfirmations(env),processLibertyConfirmations(env)]);
+  await processLibertyConfirmations(env);
+  const libertyEmails = emails.filter(({job}) => job.type==="activity_booking_confirmation" && job.notificationId===libertyId);
+  assert.equal(libertyEmails.length,1);
+  assert.equal(libertyEmails[0].data.recipients[0].email,"a@example.test");
+  assert.equal((await DB.prepare("SELECT confirmation_mail_status FROM activity_bookings WHERE id=?").bind(libertyId).first()).confirmation_mail_status,"sent");
+  const {job:libertyJob}=libertyEmails[0];
+  assert.equal((await call("/api/activity-mail/resolve","","POST",{id:libertyId,token:libertyJob.token,type:libertyJob.type})).status,404);
+
 
   const blockInput = {...staffSlot,activity:"longe",start:"17:00",finish:"17:30"};
   assert.equal((await call(blocks,"a","POST",blockInput)).status,401);

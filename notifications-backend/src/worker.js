@@ -1,3 +1,4 @@
+import {processLibertyConfirmations, resolveLibertyConfirmation} from "./liberty-confirmation-mail.js";
 import {handleActivityBookings, hasActivityDateException, loadPlanningActivityBookings, resolveActivityCancellationMail, slotsForDate} from "./activity-bookings.js";
 import {isWorkReservationSpace,reservationWeekStart,validateWorkReservations,loadWorkReservationWeek,saveWorkReservationWeek,loadPublicWorkReservations,applyActiveWorkReservation} from "./work-reservations.js";
 import {handleHorseHealth,processHorseReminders,resolveHealthMail} from './horse-health.js';
@@ -21,6 +22,7 @@ export default{
     }
     ctx.waitUntil(processPaddockPushReminders(env,new Date(controller.scheduledTime)));
     ctx.waitUntil(processScheduledNotifications(env,new Date(controller.scheduledTime)));
+    if(env.ENVIRONMENT==="production")ctx.waitUntil(processLibertyConfirmations(env));
   },
   async fetch(request,env,ctx){
     const url=new URL(request.url);
@@ -36,8 +38,10 @@ export default{
       if(env.ENVIRONMENT==="production"){
         if(request.method==="POST"&&url.pathname==="/api/activity-mail/resolve"){
           const input=await readJson(request).catch(()=>null);
-          const data=await resolveActivityCancellationMail(env,input?.id,input?.token);
-          return json(data||{error:"Annulation indisponible"},data?200:404,cors);
+          const confirmation=input?.type==="activity_booking_confirmation";
+          const resolveMail=confirmation?resolveLibertyConfirmation:resolveActivityCancellationMail;
+          const data=await resolveMail(env,input?.id,input?.token);
+          return json(data||{error:confirmation?"Réservation indisponible":"Annulation indisponible"},data?200:404,cors);
         }
         const activityResponse=await handleActivityBookings(request,url,env,{
           json,cors,readJson,isAdmin,authenticatedUser,parisNow,addIsoDays,allowsSlot:loadActivitySlotRules,calendarRules:loadActivityCalendarRules,
