@@ -77,16 +77,16 @@ L’import conserve les IDs historiques afin de préserver les états lus déjà
 enregistrés sur les téléphones. Les nouveaux IDs repartent automatiquement du
 plus grand ID importé.
 
-## Confirmations de réservation de liberté
+## Confirmations de réservation de longe et de liberté
 
-Une réservation de liberté créée depuis la PWA ou Backstage entre dans la
+Une réservation de longe ou de liberté créée depuis la PWA ou Backstage entre dans la
 file d’envoi en production. Le Worker la traite à son passage planifié chaque
 minute. Une réservation saisie dans Backstage est adressée aux comptes actifs
-rattachés au cheval. Les réservations de longe suivent leur circuit existant.
+rattachés au cheval. Le mail de longe rappelle que les autres cavaliers peuvent travailler leur cheval dans l’espace.
 
 Le mailer Apps Script de production doit inclure le répartiteur de
 `mailer/horse-health-extension.gs` et le traitement de
-`mailer/liberty-confirmation-extension.gs`. Appliquer
+`mailer/activity-confirmation-extension.gs`. Appliquer
 `0039_liberty_confirmation_mail.sql` avant de publier le Worker.
 Le champ `confirmation_mail_status` suit l’envoi. Vérifier un résultat
 `unknown` ou `sending` auprès du mailer avant toute reprise pour éviter un doublon.

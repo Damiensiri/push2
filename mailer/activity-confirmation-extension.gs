@@ -1,4 +1,4 @@
-function libertyConfirmationMail_(payload) {
+function activityConfirmationMail_(payload) {
   if (!Number.isInteger(payload.notificationId) || payload.notificationId < 1 ||
       !/^[a-f0-9-]{36}$/.test(String(payload.token || ""))) {
     return reponseJson_({ok:false,definitelyNotSent:true,error:"Réservation invalide"});
@@ -7,7 +7,7 @@ function libertyConfirmationMail_(payload) {
   let attempted = false;
   try {
     lock.waitLock(10000);
-    const key = "liberty-confirmation:" + payload.notificationId + ":" + payload.token;
+    const key = "activity-confirmation:" + payload.notificationId + ":" + payload.token;
     const cache = CacheService.getScriptCache();
     if (cache.get(key) === "sent") return reponseJson_({ok:true,duplicate:true});
     const response = UrlFetchApp.fetch("https://ecurie-notifications-prod.damiensiri-pro.workers.dev/api/activity-mail/resolve", {
@@ -21,13 +21,17 @@ function libertyConfirmationMail_(payload) {
     if (MailApp.getRemainingDailyQuota() < recipients.length) {
       return reponseJson_({ok:false,definitelyNotSent:true,error:"Quota email insuffisant"});
     }
-    const subject = "Confirmation de votre réservation de liberté";
+    const activity = booking.activity === "longe" ? "longe" : "liberté";
+    const subject = "Confirmation de votre réservation de " + activity;
+    const reminder = booking.activity === "longe"
+      ? "\n\nRappel\nPendant votre créneau de longe, les autres cavaliers peuvent continuer à utiliser l’espace pour travailler leur cheval."
+      : "";
     const slot = formaterDate_(booking.date) + " de " + booking.start + " à " + booking.finish;
     for (const customer of recipients) {
       verifierQuota_();
       const hello = customer.firstName ? "Bonjour " + customer.firstName : "Bonjour";
-      const body = hello + ",\n\nVotre réservation de liberté pour " + booking.horse +
-        " est confirmée.\n" + booking.space + " · " + slot + "\n\nÉcurie Damien Siri";
+      const body = hello + ",\n\nVotre réservation de " + activity + " pour " + booking.horse +
+        " est confirmée.\n" + booking.space + " · " + slot + reminder + "\n\nÉcurie Damien Siri";
       attempted = true;
       MailApp.sendEmail({to:customer.email.trim(),subject,body,name:CONFIG_MAILER.nomExpediteur});
     }

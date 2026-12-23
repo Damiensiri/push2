@@ -204,7 +204,7 @@ export async function insertActivityBooking(db, {activity, space, date, start, f
   // D1 serializes these writes. Capacity, horse availability and the configuration revision
   // are checked in the same statement that takes the place.
   return db.prepare(`INSERT INTO activity_bookings(activity,space,date,start,finish,user_id,horse_id,created_at,confirmation_mail_status)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,CASE WHEN ?1='liberte' THEN 'queued' END
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,'queued'
     WHERE EXISTS(SELECT 1 FROM activity_booking_settings WHERE activity=?1 AND space=?2 AND revision=?9)
       AND EXISTS(SELECT 1 FROM planning_horses h WHERE h.id=?7 AND h.status='active'
         AND (?6 IS NULL OR EXISTS(SELECT 1 FROM horse_owners o WHERE o.user_id=?6 AND o.horse_id=h.id)))
