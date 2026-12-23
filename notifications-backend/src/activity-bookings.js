@@ -1,9 +1,12 @@
 import {bookingHorseOptions} from "./paddock-horses.js";
+import {reservationWeekStart} from "./work-reservations.js";
 
 const BOOKABLE_ACTIVITIES = {longe: 30, liberte: 15};
 export const ACTIVITY_SPACES = {carriere: "Carrière", manege: "Manège"};
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const BOOKING_DAYS = 2;
+const WORK_RESERVATION_BUFFER = 15;
+const WORK_RESERVATION_SHORT_GAP = 60;
 
 function minute(time) {
   const [hours, minutes] = time.split(":").map(Number);
@@ -88,14 +91,33 @@ export function hasActivityDateException(settings, date) {
   return (settings.datedPeriods || []).some(row => row.date === date);
 }
 
-export function slotsForDate(settings, date) {
+export function slotsForDate(settings, date, workReservations = []) {
   const day = weekday(date);
   const exception = (settings.datedPeriods || []).filter(row => row.date === date);
   const periods = (exception.length ? exception : settings.periods.filter(row => row.day === day))
     .sort((a, b) => a.start.localeCompare(b.start));
+  let previousFinish = -Infinity;
+  const reserved = [...workReservations].sort((a, b) => a.start.localeCompare(b.start)).map(row => {
+    const start = minute(row.start);
+    const finish = minute(row.finish);
+    const bufferBefore = start - previousFinish > WORK_RESERVATION_SHORT_GAP ? WORK_RESERVATION_BUFFER : 0;
+    previousFinish = Math.max(previousFinish, finish);
+    return {start: start - bufferBefore, finish: finish + WORK_RESERVATION_BUFFER};
+  });
   const slots = [];
   for (const period of periods) {
-    for (let start = minute(period.start); start + settings.duration <= minute(period.finish); start += settings.duration) {
+    let start = minute(period.start);
+    const end = minute(period.finish);
+    for (const reservation of reserved) {
+      if (reservation.finish <= start) continue;
+      if (reservation.start >= end) break;
+      while (start + settings.duration <= reservation.start) {
+        slots.push({start: clock(start), finish: clock(start + settings.duration)});
+        start += settings.duration;
+      }
+      start = reservation.finish;
+    }
+    for (; start + settings.duration <= end; start += settings.duration) {
       slots.push({start: clock(start), finish: clock(start + settings.duration)});
     }
   }
@@ -137,7 +159,7 @@ function loadActivityBlocks(db, space, date) {
 }
 
 export async function activityDay(env, activity, space, date, now, viewerId, allowsSlot) {
-  const [settings, booked, blocks, canUseSpace] = await Promise.all([
+  const [settings, booked, blocks, rules] = await Promise.all([
     bookingSettings(env.DB, activity, space),
     env.DB.prepare(`SELECT b.activity,b.start,b.finish, b.user_id=?1 OR (b.user_id IS NULL AND EXISTS(
         SELECT 1 FROM horse_owners o WHERE o.horse_id=b.horse_id AND o.user_id=?1)) AS requested
@@ -146,7 +168,7 @@ export async function activityDay(env, activity, space, date, now, viewerId, all
     allowsSlot(env, space, activity, date)
   ]);
   const dateException = hasActivityDateException(settings, date);
-  const slots = slotsForDate(settings, date).map(slot => {
+  const slots = slotsForDate(settings, date, rules.reservations).map(slot => {
     const sameActivity = booked.results.filter(row => row.activity === activity && overlaps(row, slot));
     const requested = sameActivity.filter(row => row.requested && row.start === slot.start && row.finish === slot.finish).length;
     const available = date > now.date || slot.start > now.time;
@@ -154,7 +176,7 @@ export async function activityDay(env, activity, space, date, now, viewerId, all
     const remaining = blocked ? 0 : Math.max(0, settings.capacity - sameActivity.length);
     const incompatible = booked.results.some(row => row.activity !== activity && overlaps(row, slot));
     return {...slot, remaining, requested, ...(blocked ? {blocked:true} : {}), state: !available ? "past" :
-      !canUseSpace(slot, dateException) || incompatible ? "unavailable" : remaining ? "available" : "full"};
+      !rules.permits(slot, dateException) || incompatible ? "unavailable" : remaining ? "available" : "full"};
   });
   return {slots, revision: settings.revision, capacity: settings.capacity};
 }
@@ -186,9 +208,24 @@ export async function insertActivityBooking(db, {activity, space, date, start, f
         b.horse_id=?7 OR (b.space=?2 AND b.activity<>?1 AND b.start<?5 AND b.finish>?4)))
       AND NOT EXISTS(SELECT 1 FROM activity_booking_blocks b WHERE b.space=?2 AND b.date=?3
         AND b.start<?5 AND b.finish>?4)
+      AND NOT EXISTS(
+        WITH reservations AS (
+          SELECT CAST(strftime('%s', json_extract(r.value,'$.start')) AS INTEGER) AS starts_at,
+            CAST(strftime('%s', json_extract(r.value,'$.finish')) AS INTEGER) AS ends_at
+          FROM work_reservation_weeks w, json_each(w.published_json) AS r
+          WHERE w.week_start=?11 AND json_extract(r.value,'$.space')=?2 AND json_extract(r.value,'$.date')=?3
+        ), gaps AS (
+          SELECT starts_at, ends_at, MAX(ends_at) OVER (
+            ORDER BY starts_at,ends_at ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+          ) AS previous_end FROM reservations
+        )
+        SELECT 1 FROM gaps
+        WHERE starts_at - CASE WHEN previous_end IS NULL OR starts_at-previous_end > ${WORK_RESERVATION_SHORT_GAP * 60}
+          THEN ${WORK_RESERVATION_BUFFER * 60} ELSE 0 END < CAST(strftime('%s', ?5) AS INTEGER)
+          AND CAST(strftime('%s', ?4) AS INTEGER) < ends_at + ${WORK_RESERVATION_BUFFER * 60})
       AND (SELECT COUNT(*) FROM activity_bookings b WHERE b.activity=?1 AND b.space=?2
         AND b.date=?3 AND b.start<?5 AND b.finish>?4) < ?10
-    RETURNING id`).bind(activity, space, date, start, finish, userId, horseId, now, revision, capacity).first();
+    RETURNING id`).bind(activity, space, date, start, finish, userId, horseId, now, revision, capacity, reservationWeekStart(date)).first();
 }
 
 async function cancelActivityBooking(db, id, viewerId, now, reason = "") {
@@ -385,13 +422,14 @@ export async function handleActivityBookings(request, url, env, context) {
     const preview = searchParams.get("date");
     if (method === "GET" && preview !== null) {
       if (!validBookingDate(preview)) return fail("Date invalide.", 400);
-      const [settings, reservations, blocks] = await Promise.all([
+      const [settings, reservations, blocks, rules] = await Promise.all([
         bookingSettings(env.DB, activity, space),
         env.DB.prepare("SELECT activity,start,finish FROM activity_bookings WHERE space=? AND date=?")
           .bind(space, preview).all(),
-        loadActivityBlocks(env.DB, space, preview)
+        loadActivityBlocks(env.DB, space, preview),
+        allowsSlot(env, space, activity, preview)
       ]);
-      const slots = slotsForDate(settings, preview).map(slot => {
+      const slots = slotsForDate(settings, preview, rules.reservations).map(slot => {
         const overlapping = reservations.results.filter(row => overlaps(row, slot));
         return {...slot, bookings: overlapping.filter(row => row.activity === activity).length,
           otherActivity: overlapping.some(row => row.activity !== activity),
@@ -441,10 +479,9 @@ export async function handleActivityBookings(request, url, env, context) {
       const settings = JSON.parse(row.settings_json);
       for (let offset = 0; offset < BOOKING_DAYS; offset++) {
         const date = addIsoDays(now.date, offset);
-        const slots = slotsForDate(settings, date).filter(slot => date > now.date || slot.start > now.time);
-        if (!slots.length) continue;
+        if (!slotsForDate(settings, date).length) continue;
         if (!candidates.has(date)) candidates.set(date, []);
-        candidates.get(date).push({space: row.space, slots, dateException: hasActivityDateException(settings, date)});
+        candidates.get(date).push({space: row.space, settings});
       }
     }
     if (!candidates.size) return reply({spaces: []});
@@ -462,10 +499,13 @@ export async function handleActivityBookings(request, url, env, context) {
     }
     const eligible = new Map();
     for (const [date, entries] of candidates) {
-      for (const {space, slots, dateException} of entries) {
-        const permitted = rules(space, date);
+      for (const {space, settings} of entries) {
+        const {permits, reservations} = rules(space, date);
+        const slots = slotsForDate(settings, date, reservations);
+        const dateException = hasActivityDateException(settings, date);
         const reserved = reservedBySpaceAndDate.get(space + ":" + date) || [];
-        if (!slots.some(slot => permitted(slot, dateException) && !reserved.some(row => overlaps(row, slot)))) continue;
+        if (!slots.some(slot => (date > now.date || slot.start > now.time) &&
+            permits(slot, dateException) && !reserved.some(row => overlaps(row, slot)))) continue;
         if (!eligible.has(space)) eligible.set(space, []);
         eligible.get(space).push(date);
       }
