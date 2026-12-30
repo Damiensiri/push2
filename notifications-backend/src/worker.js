@@ -1,3 +1,4 @@
+import {sendDocumentMail,resolveDocumentMail} from './horse-document-mail.js';
 import {loadTaskLongeBlock, loadTaskLongeSlots, programmedTaskLongeSpaces, taskLongeSlotConflict, unchangedTaskLongeBlock, validTaskLongeSpace, writeTaskLongeBlock} from "./planning-longe-slot.js";
 import {processActivityConfirmations, resolveActivityConfirmation} from "./activity-confirmation-mail.js";
 import {handleActivityBookings, hasActivityDateException, loadPlanningActivityBookings, resolveActivityCancellationMail, slotsForDate} from "./activity-bookings.js";
@@ -56,13 +57,23 @@ export default{
         });
         if(activityResponse)return activityResponse;
       }
+      if(url.pathname==='/api/horse-document-mail/resolve'&&request.method==='POST'){
+        const input=await readJson(request);
+        const data=await resolveDocumentMail(env,input?.token);
+        return json(data||{error:'Envoi indisponible'},data?200:404,{...cors,'cache-control':'no-store'});
+      }
       if(url.pathname==='/api/horse-mail/resolve'&&request.method==='POST'){
         const input=await readJson(request),row=await resolveHealthMail(env,Number(input?.id),input?.token);
         if(!row)return json({error:'Rappel non disponible'},404,cors);
         return json({email:row.email,firstName:row.first_name,horseName:row.horse_name,label:row.label,nextDueOn:row.next_due_on},200,cors);
       }
       const healthResponse=await handleHorseHealth(request,env,{json,cors,readJson,isAdmin,authenticatedUser});if(healthResponse)return healthResponse;
-      const horseResponse=await handleHorses(request,env,{json,cors,readJson,isAdmin,authenticatedUser});
+      const horseResponse=await handleHorses(request,env,{json,cors,readJson,isAdmin,authenticatedUser,
+        onDocumentAdded(horse,key){
+          ctx.waitUntil(sendDocumentMail(env,horse.id,key).catch(()=>console.warn("E-mail de document non confirmé",horse.id)));
+          ctx.waitUntil(notifyHorseDocument(env,horse,key).catch(()=>console.warn("Notification de document indisponible",horse.id)));
+        }
+      });
       if(horseResponse)return horseResponse;
       if(request.method==="GET"&&url.pathname==="/api/health"){
         return json({ok:true,environment:env.ENVIRONMENT||"unknown",pushEnabled:isPushEnabled(env)},200,cors);
@@ -3181,6 +3192,29 @@ function parisClock(date=new Date()){
 function isPushEnabled(env){
   return String(env.PUSH_ENABLED).toLowerCase()==="true"&&
     Boolean(env.ONESIGNAL_APP_ID)&&Boolean(env.ONESIGNAL_REST_API_KEY);
+}
+
+async function notifyHorseDocument(env,horse,documentId){
+  if(!isPushEnabled(env))return;
+  const recipients=await env.DB.prepare(`
+    SELECT DISTINCT s.subscription_id FROM horse_owners o
+    JOIN users u ON u.id=o.user_id AND u.status='active' AND u.role='client'
+    JOIN user_push_subscriptions s ON s.user_id=o.user_id
+    WHERE o.horse_id=?
+      AND NOT EXISTS(SELECT 1 FROM admin_push_subscriptions a WHERE a.subscription_id=s.subscription_id)
+      AND NOT EXISTS(SELECT 1 FROM user_push_preferences p WHERE p.user_id=s.user_id
+        AND p.installation_id=s.installation_id AND p.choice='declined')
+  `).bind(horse.id).all();
+  const ids=recipients.results.map(row=>row.subscription_id).filter(Boolean);
+  if(!ids.length)return;
+  const title="Nouveau document";
+  const message=`Un document est disponible sur la fiche de ${horse.name}.`;
+  const result=await sendOneSignalPush(env,{
+    app_id:env.ONESIGNAL_APP_ID,include_subscription_ids:ids,idempotency_key:documentId,
+    headings:{fr:title,en:title},contents:{fr:message,en:message},
+    url:`https://app.damiensiri.com/mes-chevaux.html?cheval=${horse.id}#horseDocuments`
+  });
+  if(!result.sent)console.warn("Notification de document non confirmée",horse.id);
 }
 
 async function sendRequestedPush(env,alert){

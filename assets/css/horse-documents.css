@@ -1,0 +1,41 @@
+#horseDocuments{scroll-margin-top:90px;min-width:0;overflow-wrap:anywhere}
+#horseDocuments h3{margin:0 0 12px}
+#horseDocuments details{padding:10px 0}
+#horseDocuments summary{color:#bad29e;cursor:pointer;font-weight:650}
+#horseDocuments input{min-width:0;width:100%}
+#horseDocuments p{font-size:14px;line-height:1.45;margin:6px 0;opacity:.88}
+#horseDocuments p:empty{display:none}
+.document-row,.document-preview div{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;justify-content:space-between}
+.document-row{border-top:1px solid #ffffff30}
+.document-row div{flex:1 1 165px;min-width:0}
+.document-row small{display:block;opacity:.8;margin-top:4px}
+.document-row button,.document-preview button,.document-preview a{font:600 14px system-ui;cursor:pointer;padding:11px 14px;border:1px solid #ffffff42;color:white;background:#ffffff16;border-radius:12px;text-decoration:none}
+.document-row button+button{color:#ffbcb4}
+dialog.document-preview{width:min(94vw,900px);max-width:96vw;padding:0 12px 12px;background:#141820;border:1px solid #ffffff30;border-radius:16px;box-sizing:border-box}
+.document-preview::backdrop{background:#000b}
+dialog.document-preview[open]{display:flex;flex-direction:column;height:92dvh;max-height:94dvh;color:#fff;overflow:hidden}
+.document-preview nav:not([hidden]){position:static;display:flex;align-items:center;justify-content:center;gap:4px;padding:0 0 10px;flex-wrap:wrap;font:600 14px system-ui}
+.document-preview nav button{min-width:40px;height:42px;padding:0 6px;font-size:21px}
+.document-preview nav button:nth-child(2){font-size:14px;min-width:62px}
+.document-preview nav span{margin:0 4px;white-space:nowrap}
+.document-preview button:disabled{opacity:.42}
+.document-preview p:empty{display:none}
+.document-scroll{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;touch-action:pan-x pan-y;direction:ltr}
+.document-scroll canvas,.document-scroll img{display:block;max-width:none;height:auto;background:white}
+body:has(.document-preview[open]){overflow:hidden}
+@media (max-width: 760px), (pointer: coarse) {
+  dialog.document-preview[open] {
+    --viewer-top: calc(var(--safe-top, env(safe-area-inset-top, 0px)) + 12px);
+    --viewer-bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom, 0px)) + 10px);
+    position: fixed;
+    inset: var(--viewer-top) 0 auto;
+    margin: 0 auto;
+    height: calc(100dvh - var(--viewer-top) - var(--viewer-bottom));
+    max-height: none;
+    max-width: calc(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - 16px);
+  }
+  dialog.document-preview[open] > div:first-child { flex-shrink: 0; padding-top: 12px; }
+}
+@media (display-mode: standalone) and (orientation: portrait) and (max-width: 500px) {
+  dialog.document-preview[open] { --viewer-top: calc(max(54px, var(--safe-top, env(safe-area-inset-top, 0px))) + 12px); }
+}

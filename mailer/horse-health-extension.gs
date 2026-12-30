@@ -2,6 +2,7 @@
 function doPost(e) {
   var payload;
   try { payload = lirePayload_(e); } catch (error) { return reponseJson_({ok:false,definitelyNotSent:true,error:String(error.message)}); }
+  if (payload.type === 'horse_document') return documentMail_(payload);
   if (payload.type === 'activity_booking_confirmation') return activityConfirmationMail_(payload);
   if (payload.type === 'activity_booking_cancelled') return activityCancellationMail_(payload);
   if (payload.type === 'horse_health_reminder') return healthReminderMail_(payload);
