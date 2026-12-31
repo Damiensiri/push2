@@ -126,12 +126,14 @@ export default{
         await env.DB.prepare("UPDATE planning_kiosk_devices SET last_seen_at=?,updated_at=? WHERE id=?")
           .bind(new Date().toISOString(),new Date().toISOString(),device.id).run();
         const dates=Array.from({length:7},(_,index)=>addIsoDays(week,index));
-        const [planning,paddockHoursByDate,activityReservations]=await Promise.all([
-          loadPlanning(env,week,false,null,env.ENVIRONMENT==="production"&&url.searchParams.get("activityBookings")==="1"),
+        const agenda=url.searchParams.get("agenda")==="1";
+        const [planning,paddockHoursByDate,activityReservations,paddockTasks]=await Promise.all([
+          loadPlanning(env,week,false,null,env.ENVIRONMENT==="production"&&url.searchParams.get("activityBookings")==="1",agenda),
           loadEffectivePaddockHoursForDates(env,dates),
-          url.searchParams.get("agenda")==="1" ? kioskReservations(env.DB,week) : undefined
+          agenda ? kioskReservations(env.DB,week) : undefined,
+          agenda ? kioskPaddockTasks(env.DB,week) : undefined
         ]);
-        return json({...planning,paddockHoursByDate,activityReservations},200,{...cors,"cache-control":"private, no-store"});
+        return json({...planning,paddockHoursByDate,activityReservations,paddockTasks},200,{...cors,"cache-control":"private, no-store"});
       }
 
       const kioskTask=url.pathname.match(/^\/api\/planning\/tasks\/(\d+)\/complete$/);
@@ -3675,7 +3677,21 @@ function publicPlanningTask(row){
     source:row.source||"backstage",completedAt:row.completed_at||null,completedBy:row.completed_by||null};
 }
 
-async function loadPlanning(env,week,includeRequests=false,horseIds=null,includeActivityBookings=false){
+// A scheduled turnout is a task, not a reservation. Keep it visible after completion.
+async function kioskPaddockTasks(db,week){
+  const {results}=await db.prepare(`SELECT t.id,t.horse_id AS horseId,h.name AS horse,t.paddock,
+    date(t.week_start,printf('+%d days',t.day_index)) AS date,t.starts_at AS start,t.ends_at AS finish,
+    COALESCE(NULLIF(trim(u.first_name||' '||u.last_name),''),r.name,'') AS client,
+    (t.completed_at IS NOT NULL OR COALESCE(r.status='completed',0)) AS done
+    FROM planning_tasks t JOIN planning_horses h ON h.id=t.horse_id
+    LEFT JOIN paddock_requests r ON r.id=t.request_id LEFT JOIN users u ON u.id=r.user_id
+    WHERE t.week_start=? AND t.type='paddock' AND t.source<>'client'
+      AND (r.id IS NULL OR r.status IN ('accepted','completed'))
+      AND t.starts_at IS NOT NULL AND t.ends_at IS NOT NULL`).bind(week).all();
+  return results;
+}
+
+async function loadPlanning(env,week,includeRequests=false,horseIds=null,includeActivityBookings=false,kioskAgenda=false){
   const taskFilter=horseIds?.length?` AND t.horse_id IN (${horseIds.map(()=>'?').join(',')})`:'';
   const [horseResult,taskResult,reservationResult,hoursResult,requestResult,employeeResult,activityBookings]=await Promise.all([
     env.DB.prepare(`SELECT h.id,h.name,wh.position FROM planning_week_horses wh JOIN planning_horses h ON h.id=wh.horse_id
@@ -3699,8 +3715,11 @@ async function loadPlanning(env,week,includeRequests=false,horseIds=null,include
       WHERE r.date>=? AND r.date<=date(?,'+6 days') AND EXISTS(SELECT 1 FROM planning_week_horses wh
         WHERE wh.week_start=? AND wh.horse_id=bh.horse_id)${horseIds?.length?` AND bh.horse_id IN (${horseIds.map(()=>'?').join(',')})`:''}`)
       .bind(week,...(horseIds||[]),week,week,week,week,...(horseIds||[])).all(),
-    env.DB.prepare(`SELECT id,name,paddock,date,time,duration FROM paddock_reservations
-      WHERE date>=? AND date<=date(?, '+6 days') ORDER BY date,time,paddock,id`).bind(week,week).all(),
+    env.DB.prepare(`SELECT r.id,r.paddock,r.date,r.time,r.duration,
+      ${kioskAgenda ? `COALESCE(NULLIF(trim(u.first_name||' '||u.last_name),''),r.name) AS name,
+        ${bookingHorsesJson} AS horses_json FROM paddock_reservations r LEFT JOIN users u ON u.id=r.user_id`
+        : 'r.name FROM paddock_reservations r'}
+      WHERE r.date>=? AND r.date<=date(?, '+6 days') ORDER BY r.date,r.time,r.paddock,r.id`).bind(week,week).all(),
     env.DB.prepare("SELECT paddock,schedule_json FROM paddock_hours").all(),
     env.DB.prepare(`SELECT ${includeRequests?'id,user_id,name,email,date,status,comment':'id,date,name'} FROM paddock_requests WHERE date>=? AND date<=date(?, '+6 days')
       AND status='accepted' ORDER BY date,name,id`).bind(week,week).all(),
@@ -3717,7 +3736,8 @@ async function loadPlanning(env,week,includeRequests=false,horseIds=null,include
     availableHorses,horses:selected?availableHorses.filter(horse=>selected.has(horse.id)):availableHorses,
     tasks:taskResult.results.filter(row=>row.event_kind==='task').map(row=>publicPlanningTask(JSON.parse(row.payload))).sort((a,b)=>a.dayIndex-b.dayIndex||a.position-b.position||a.id-b.id),
     events:[...taskResult.results.map(row=>{const data=JSON.parse(row.payload);return row.event_kind==='paddock_booking'?data:{...planningEvent(data,null),canEdit:includeRequests};}),...activityBookings],paddockReservations:reservationResult.results.map(row=>({id:String(row.id),
-      name:row.name,paddock:row.paddock,date:row.date,time:row.time,duration:Number(row.duration)})),paddockHours,
+      name:row.name,paddock:row.paddock,date:row.date,time:row.time,duration:Number(row.duration),
+      ...(kioskAgenda?{horses:JSON.parse(row.horses_json)}:{})})),paddockHours,
     paddockRequests:requestResult.results.map(row=>({id:String(row.id),date:row.date,name:row.name})),
     employees:[...employeeResult.results.reduce((map,row)=>{
       if(!map.has(row.id))map.set(row.id,{id:Number(row.id),name:row.name,color:row.color,workDates:[]});

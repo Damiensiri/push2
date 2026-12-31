@@ -170,6 +170,23 @@ test('fondations chevaux sur D1 : migration, permissions, conservation, concurre
    await DB.prepare("DELETE FROM spaces WHERE slug='grande-voie'").run();
   }
  });
+ await t.test('agenda tablette : noms des clients avec et sans cheval et mise réalisée',async()=>{
+  await execute(DB,`INSERT INTO paddock_reservations(user_id,name,paddock,date,time,duration,created_at,lock_key) VALUES(1,'One','maison','2026-11-02','08:00',60,'now','test-names-1'),(2,'Two','beudot','2026-11-02','10:00',60,'now','test-names-2');
+  INSERT INTO paddock_booking_horses(booking_id,horse_id) SELECT id,12 FROM paddock_reservations WHERE lock_key='test-names-1';
+  INSERT INTO paddock_requests(user_id,name,email,date,status,created_at,updated_at) VALUES(1,'One','one@test.invalid','2026-11-02','completed','now','now');
+  INSERT INTO planning_tasks(week_start,horse_id,day_index,type,paddock,starts_at,ends_at,request_id,completed_at,created_at,updated_at) SELECT '2026-11-02',12,0,'paddock','Maison','08:00','08:15',id,'now','now','now' FROM paddock_requests WHERE date='2026-11-02';`);
+  try{
+   const ag=await call('/api/planning?agenda=1&week=2026-11-02',{token:'tablette-fixture'});
+   assert.equal(ag.status,200,JSON.stringify(ag));
+   assert.deepEqual(ag.data.paddockReservations.map(r=>[r.name,r.horses.map(h=>h.name)]),[['One Client',['Tornado']],['Two Client',[]]]);
+   assert.deepEqual(ag.data.paddockTasks.map(t=>[t.paddock,t.horse,t.client,t.finish,t.done]),[['Maison','Tornado','One Client','08:15',1]]);
+   assert.ok(!JSON.stringify(ag.data).includes('@test.invalid'));
+  }finally{
+   await execute(DB,`DELETE FROM planning_tasks WHERE week_start='2026-11-02';
+   DELETE FROM paddock_requests WHERE date='2026-11-02';
+   DELETE FROM paddock_reservations WHERE date='2026-11-02';`);
+  }
+ });
  await t.test('paddocks : sélection groupée, refus atomique, mouvement, concurrence, annulation et agrégation',async()=>{
   const hours=JSON.stringify(Object.fromEntries(['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'].map(day=>[day,{open:'08:00',close:'20:00',closed:false}])));
   for(const paddock of ['maison','grande','beudot'])await DB.prepare("INSERT OR REPLACE INTO paddock_hours(paddock,schedule_json,updated_at) VALUES(?,?,'now')").bind(paddock,hours).run();

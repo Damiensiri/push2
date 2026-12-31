@@ -94,3 +94,5 @@
   .daily-tasks-title .panel-icon{display:none}
   .panel-heading{flex-wrap:wrap}
 }
+.agenda-paddock .agenda-who small{color:#e0eefa;font-size:.84rem}
+.agenda-kind .turnout-done{color:var(--green);font-weight:900}

@@ -43,6 +43,7 @@
     scroller.addEventListener('scroll',updateTaskScrollCue,{passive:true});
     requestAnimationFrame(updateTaskScrollCue);
   }
+  const horseNames=booking=>(booking.horses||[]).map(h=>h.name).filter(Boolean).join(', ');
   function paddockBoard(date){
     const columns=paddocks.map(p=>{
       const config=hoursForDate(date,p.id);
@@ -50,7 +51,7 @@
       const items=(state.paddockReservations||[]).filter(item=>item.date===date&&item.paddock===p.id);
       const rows=slots(config,items).map(time=>{
         const item=items.find(booking=>booking.time===time);
-        if(item){const blocked=String(item.name).toLowerCase().startsWith('blocage');return `<div class="slot ${blocked?'blocked':'booked'}"><div class="slot-time">${esc(time)}</div><div><div class="slot-name">${esc(item.name)}</div><div class="slot-meta">${Number(item.duration)} min · jusqu’à ${clockValue(mins(item.time)+Number(item.duration))}</div></div></div>`}
+        if(item){const blocked=String(item.name).toLowerCase().startsWith('blocage');return `<div class="slot ${blocked?'blocked':'booked'}"><div class="slot-time">${esc(time)}</div><div><div class="slot-name">${horseNames(item)?esc(horseNames(item))+'<br>':''}${esc(item.name)}</div><div class="slot-meta">${Number(item.duration)} min · jusqu’à ${clockValue(mins(item.time)+Number(item.duration))}</div></div></div>`}
         const start=mins(time);
         if(items.some(booking=>{
           const bookedStart=mins(booking.time);
@@ -63,25 +64,60 @@
     return `<div class="paddock-board">${columns}</div>`;
   }
   let allPaddocks=false;
+  let expiryTimer;
+  function refreshAgenda(){
+    if(mode==='day'&&!document.hidden&&selected===iso(new Date()))render();
+  }
+  document.addEventListener('visibilitychange',refreshAgenda);
+  function remainingToday(rows,date){
+    clearTimeout(expiryTimer);
+    const now=new Date();
+    if(date!==iso(now))return rows;
+    let nextExpiry=Infinity;
+    const visible=rows.filter(row=>{
+      const end=mins(row.finish);
+      if(end===null)return true;
+      const expiry=new Date(now).setHours(0,end,0,0);
+      if(expiry<=now.getTime())return false;
+      nextExpiry=Math.min(nextExpiry,expiry);
+      return true;
+    });
+    if(Number.isFinite(nextExpiry))expiryTimer=setTimeout(refreshAgenda,nextExpiry-now.getTime());
+    return visible;
+  }
   function dailyAgenda(date){
     const reservations=(state.activityReservations||[]).filter(r=>r.date===date).map(r=>({
       start:r.start,finish:r.finish,name:r.horse,space:r.space,
       kind:r.activity,label:r.activity==='longe'?'Longe':'Liberté'
     }));
+    const visits=(state.paddockTasks||[]).filter(t=>t.date===date);
+    const matched=new Set();
     if(!allPaddocks){
       for(const r of state.paddockReservations||[]){
         if(r.date!==date)continue;
         const blocked=/^blocage/i.test(r.name);
-        reservations.push({start:r.time,finish:clockValue(mins(r.time)+Number(r.duration||60)),
-          name:r.name,space:paddocks.find(p=>p.id===r.paddock)?.label||r.paddock,
-          kind:blocked?'blocked':'paddock',label:blocked?'Bloqué':'Paddock'});
+        const paddock=paddocks.find(p=>p.id===r.paddock)?.label||r.paddock;
+        const finish=clockValue(mins(r.time)+Number(r.duration||60));
+        const linked=visits.filter(t=>t.paddock?.toLowerCase()===paddock?.toLowerCase()&&t.start===r.time&&t.finish===finish&&
+          r.horses?.some(h=>h.id===t.horseId));
+        linked.forEach(t=>matched.add(t.id));
+        reservations.push({start:r.time,finish,paddock,name:horseNames(r),client:r.name,
+          kind:blocked?'blocked':'paddock',label:blocked?'Bloqué':linked.length?'Mise':'Paddock',
+          done:linked.length>0&&linked.every(t=>t.done)});
       }
     }
+    for(const t of visits){
+      if(matched.has(t.id))continue;
+      reservations.push({...t,name:t.horse,kind:'paddock',label:'Mise',
+        done:t.done||state.tasks.some(task=>task.id===t.id&&task.completedAt)});
+    }
     reservations.sort((a,b)=>a.start.localeCompare(b.start)||a.name.localeCompare(b.name,'fr'));
-    return reservations.map(r=>`<li class="agenda-row agenda-${esc(r.kind)}">
+    return remainingToday(reservations,date).map(r=>`<li class="agenda-row agenda-${esc(r.kind)}">
       <span class="agenda-time">${esc(r.start)}<small>${esc(r.finish)}</small></span>
-      <span class="agenda-who"><strong>${esc(r.name)}</strong><small>${esc(r.space)}</small></span>
-      <span class="agenda-kind">${esc(r.label)}</span>
+      <span class="agenda-who">${r.paddock
+        ? `<strong>${esc(r.paddock)}${r.name?' · '+esc(r.name):''}</strong>${r.client?`<small>${esc(r.client)}</small>`:''}`
+        : `<strong>${esc(r.name)}</strong><small>${esc(r.space)}</small>`}</span>
+      <span class="agenda-kind">${r.done?'<span class="turnout-done" aria-label="Réalisée">✓</span> ':''}${esc(r.label)}</span>
     </li>`).join('');
   }
   function reservationPanel(date){
